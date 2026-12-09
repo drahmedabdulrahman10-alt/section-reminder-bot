@@ -44,7 +44,6 @@ export function buildDayMessage(
     plans: plan.plans,
     exams: data.exams,
     settings: data.settings,
-    publicUrl: weekUrl(data),
   });
   return { ...message, plan, tasks };
 }

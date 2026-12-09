@@ -34,7 +34,6 @@ export interface FormatInput {
   plans: PlannedAssignment[];
   exams: ExamRow[];
   settings: SettingsRow;
-  publicUrl?: string | null;
 }
 
 export interface FormatResult {
@@ -202,8 +201,6 @@ export function buildMessage(input: FormatInput): FormatResult {
   }
 
   const orderedPlans = plans.filter((plan) => plan.members.length > 0);
-  /** A day with no sessions and nobody presenting has nothing to open or confirm. */
-  const restDay = tasks.length === 0 && orderedPlans.length === 0;
   if (orderedPlans.length > 0) {
     lines.push('');
     for (const plan of orderedPlans) {
@@ -222,11 +219,6 @@ export function buildMessage(input: FormatInput): FormatResult {
       }
       lines.push('');
     }
-  }
-
-  if (!restDay && settings.footer_text.trim()) lines.push(settings.footer_text.trim());
-  if (!restDay && settings.public_view_enabled && input.publicUrl) {
-    lines.push(`🔗 جدول الأسبوع: ${input.publicUrl}`);
   }
 
   const text = lines
@@ -256,7 +248,6 @@ export function buildCancellationMessage(input: {
   lines.push(`🚫 *مفيش ${when === 'بكرة' ? 'دراسة بكرة' : 'دراسة'}* — اليوم إجازة.`);
   if (input.reason) lines.push(`السبب: _${input.reason}_`);
   lines.push('', 'استريحوا 🌴');
-  if (input.settings.footer_text.trim()) lines.push('', input.settings.footer_text.trim());
   return { text: lines.join('\n').replace(/\n{3,}/g, '\n\n').trim(), mentions: [] };
 }
 

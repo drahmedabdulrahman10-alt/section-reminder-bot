@@ -153,13 +153,6 @@ function defaultTargetDate(runType: SendRunType, today: string): string {
   return runType === 'evening' ? addDays(today, 1) : today;
 }
 
-function publicUrl(settings: SettingsRow): string | null {
-  if (!settings.public_view_enabled) return null;
-  const base = (process.env.PUBLIC_SITE_URL ?? '').trim().replace(/\/+$/, '');
-  if (!base) return null;
-  return `${base}/week`;
-}
-
 interface MessageBundle {
   text: string;
   mentions: string[];
@@ -193,7 +186,6 @@ function buildBundle(input: {
     plans: input.plans.plans,
     exams: input.exams,
     settings: input.settings,
-    publicUrl: publicUrl(input.settings),
   });
   return { ...message, parts: splitMessage(message.text), cancelled: false };
 }

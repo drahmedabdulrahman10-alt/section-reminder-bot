@@ -95,7 +95,10 @@ describe('message shape', () => {
     // Countdowns are relative to the day the message is written (todayDate),
     // not to the day the message is about.
     expect(text).toContain('• باقي على امتحان الميد تيرم: *14 يوم*');
-    expect(text).toContain('اللي عليه تحضير حالة يرد بـ 👍');
+    // No closing confirm line and no week link: the message ends at the countdown.
+    expect(text).not.toContain('رد بـ');
+    expect(text).not.toContain('جدول الأسبوع');
+    expect(text.trim().split('\n').pop() ?? '').not.toContain('http');
     // Clinical block comes before lectures, lectures before extras.
     expect(text.indexOf('العملي')).toBeLessThan(text.indexOf('المحاضرات'));
     expect(text.indexOf('المحاضرات')).toBeLessThan(text.indexOf('مهام وتنبيهات'));
@@ -224,8 +227,8 @@ describe('modes and links', () => {
     expect(text).not.toContain('جدول بكرة');
   });
 
-  it('adds the public week link only when the setting is on', () => {
-    const withLink = buildMessage({
+  it('never appends the confirm line or the week link', () => {
+    const { text } = buildMessage({
       mode: 'evening',
       targetDate: '2026-12-11',
       todayDate: '2026-12-10',
@@ -233,21 +236,10 @@ describe('modes and links', () => {
       plans: [],
       exams: [],
       settings: SETTINGS,
-      publicUrl: 'https://example.com/week',
     });
-    expect(withLink.text).toContain('🔗 جدول الأسبوع: https://example.com/week');
-
-    const withoutLink = buildMessage({
-      mode: 'evening',
-      targetDate: '2026-12-11',
-      todayDate: '2026-12-10',
-      tasks: [task('t1')],
-      plans: [],
-      exams: [],
-      settings: { ...SETTINGS, public_view_enabled: false },
-      publicUrl: 'https://example.com/week',
-    });
-    expect(withoutLink.text).not.toContain('جدول الأسبوع');
+    expect(text).not.toContain('رد بـ');
+    expect(text).not.toContain('جدول الأسبوع');
+    expect(text).not.toContain('http');
   });
 
   it('says the day is off when there are no tasks', () => {
@@ -263,8 +255,8 @@ describe('modes and links', () => {
     expect(text).toContain('مفيش جدول بكرة — يوم راحة 🌴');
   });
 
-  it('drops the confirm line and the week link on a rest day', () => {
-    const rest = buildMessage({
+  it('ends a rest day at the rest line, with no confirm line or link', () => {
+    const { text } = buildMessage({
       mode: 'evening',
       targetDate: '2026-12-10',
       todayDate: '2026-12-09',
@@ -272,24 +264,10 @@ describe('modes and links', () => {
       plans: [],
       exams: [],
       settings: SETTINGS,
-      publicUrl: 'https://example.com/week',
     });
-    expect(rest.text).toContain('مفيش جدول بكرة — يوم راحة 🌴');
-    expect(rest.text).not.toContain('رد بـ');
-    expect(rest.text).not.toContain('جدول الأسبوع');
-
-    const normal = buildMessage({
-      mode: 'evening',
-      targetDate: '2026-12-11',
-      todayDate: '2026-12-10',
-      tasks: [task('t1')],
-      plans: [],
-      exams: [],
-      settings: SETTINGS,
-      publicUrl: 'https://example.com/week',
-    });
-    expect(normal.text).toContain('رد بـ');
-    expect(normal.text).toContain('🔗 جدول الأسبوع: https://example.com/week');
+    expect(text).toContain('مفيش جدول بكرة — يوم راحة 🌴');
+    expect(text).not.toContain('رد بـ');
+    expect(text).not.toContain('جدول الأسبوع');
   });
 
   it('hides exam countdowns when the setting is off or the exam has passed', () => {
