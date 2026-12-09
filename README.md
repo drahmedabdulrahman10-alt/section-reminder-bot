@@ -34,7 +34,7 @@ section-reminder-bot/
 
 ## Requirements
 
-- Node 20 or newer
+- Node 22 or newer (the Supabase client uses Node's built-in WebSocket)
 - A Supabase project (free tier is fine)
 - A spare WhatsApp number for the bot (it links as a device; the number keeps working on the phone)
 - A GitHub repo for the cron, and Vercel if you want the dashboard online

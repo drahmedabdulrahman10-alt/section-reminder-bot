@@ -5,7 +5,7 @@
   "type": "module",
   "description": "WhatsApp section reminder bot: daily Arabic schedule + clinical case rotation",
   "engines": {
-    "node": ">=20"
+    "node": ">=22"
   },
   "scripts": {
     "pair": "tsx src/pair.ts",
