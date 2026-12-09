@@ -236,6 +236,35 @@ describe('modes and links', () => {
     expect(text).toContain('مفيش جدول بكرة — يوم راحة 🌴');
   });
 
+  it('drops the confirm line and the week link on a rest day', () => {
+    const rest = buildMessage({
+      mode: 'evening',
+      targetDate: '2026-12-10',
+      todayDate: '2026-12-09',
+      tasks: [],
+      plans: [],
+      exams: [],
+      settings: SETTINGS,
+      publicUrl: 'https://example.com/week',
+    });
+    expect(rest.text).toContain('مفيش جدول بكرة — يوم راحة 🌴');
+    expect(rest.text).not.toContain('رد بـ');
+    expect(rest.text).not.toContain('جدول الأسبوع');
+
+    const normal = buildMessage({
+      mode: 'evening',
+      targetDate: '2026-12-11',
+      todayDate: '2026-12-10',
+      tasks: [task('t1')],
+      plans: [],
+      exams: [],
+      settings: SETTINGS,
+      publicUrl: 'https://example.com/week',
+    });
+    expect(normal.text).toContain('رد بـ');
+    expect(normal.text).toContain('🔗 جدول الأسبوع: https://example.com/week');
+  });
+
   it('hides exam countdowns when the setting is off or the exam has passed', () => {
     const { text } = buildMessage({
       mode: 'evening',

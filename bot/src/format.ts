@@ -194,6 +194,8 @@ export function buildMessage(input: FormatInput): FormatResult {
   }
 
   const orderedPlans = plans.filter((plan) => plan.members.length > 0);
+  /** A day with no sessions and nobody presenting has nothing to open or confirm. */
+  const restDay = tasks.length === 0 && orderedPlans.length === 0;
   if (orderedPlans.length > 0) {
     lines.push('');
     for (const plan of orderedPlans) {
@@ -214,8 +216,8 @@ export function buildMessage(input: FormatInput): FormatResult {
     }
   }
 
-  if (settings.footer_text.trim()) lines.push(settings.footer_text.trim());
-  if (settings.public_view_enabled && input.publicUrl) {
+  if (!restDay && settings.footer_text.trim()) lines.push(settings.footer_text.trim());
+  if (!restDay && settings.public_view_enabled && input.publicUrl) {
     lines.push(`🔗 جدول الأسبوع: ${input.publicUrl}`);
   }
 
