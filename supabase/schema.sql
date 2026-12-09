@@ -325,6 +325,19 @@ grant select, insert, update, delete on
 
 grant select on public.send_log, public.admins to authenticated;
 
+-- The bot connects as the service role. It bypasses RLS, but it still needs
+-- table privileges, and a project whose tables were created through the
+-- Management API does not always inherit Supabase's default grants.
+grant select, insert, update, delete on
+  public.admins, public.members, public.rotations, public.rotation_members,
+  public.tasks, public.task_assignees, public.day_overrides,
+  public.rotation_assignments, public.exams, public.settings, public.send_log,
+  public.wa_auth
+  to service_role;
+
+grant usage, select on all sequences in schema public to service_role;
+grant select on public.public_week_schedule, public.public_upcoming_exams to service_role;
+
 -- ============================================================================
 -- Public views (anon-safe: names only, never phones)
 -- ============================================================================
