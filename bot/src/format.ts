@@ -1,0 +1,281 @@
+/**
+ * Arabic WhatsApp message builder.
+ *
+ * The same module renders the message in the dashboard preview, so the admin
+ * sees exactly the characters that will be sent.
+ */
+
+import type {
+  ExamRow,
+  PlannedAssignment,
+  SendRunType,
+  SettingsRow,
+  TaskRow,
+} from './types.js';
+import { formatArabicDate, normalizeTime, timeToMinutes } from './time.js';
+import { sortTasksForDisplay } from './tasks.js';
+import { upcomingExams } from './countdown.js';
+
+export const SEPARATOR = '━━━━━━━━━━━━━━';
+export const MAX_MESSAGE_LENGTH = 3000;
+
+const CLOCK_EMOJI = ['🕛', '🕐', '🕑', '🕒', '🕓', '🕔', '🕕', '🕖', '🕗', '🕘', '🕙', '🕚'];
+
+const CLINICAL_CATEGORIES = ['clinical_round', 'practical'];
+const EXTRA_CATEGORIES = ['assignment', 'bring_item', 'other', 'exam'];
+
+export interface FormatInput {
+  mode: SendRunType;
+  /** Cairo date the message is about (YYYY-MM-DD). */
+  targetDate: string;
+  /** Cairo date the message is written on, used for countdowns. */
+  todayDate: string;
+  tasks: TaskRow[];
+  plans: PlannedAssignment[];
+  exams: ExamRow[];
+  settings: SettingsRow;
+  publicUrl?: string | null;
+}
+
+export interface FormatResult {
+  text: string;
+  /** JIDs for Baileys' `mentions`, in the same order as the `@phone` tokens. */
+  mentions: string[];
+}
+
+function pad2(value: number): string {
+  return String(value).padStart(2, '0');
+}
+
+/**
+ * 24h "08:00" -> "8:00 ص".
+ *
+ * A range that ends at 12:00 is still a morning slot ("8:00 – 12:00 ص"), so the
+ * end of a range gets `ص` at noon while a range that starts at 12:00 is `م`.
+ */
+export function formatTime12(time: string, role: 'start' | 'end' = 'start'): string {
+  const minutes = timeToMinutes(time) ?? 0;
+  const hour24 = Math.floor(minutes / 60) % 24;
+  const minute = minutes % 60;
+  const isNoonAsEnd = role === 'end' && hour24 === 12;
+  const meridiem = hour24 < 12 || isNoonAsEnd ? 'ص' : 'م';
+  const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
+  return `${hour12}:${pad2(minute)} ${meridiem}`;
+}
+
+/** "8:00 – 12:00 ص" (one label when both ends share it). */
+export function formatTimeRange(start: string | null, end: string | null): string {
+  const from = normalizeTime(start);
+  const to = normalizeTime(end);
+  if (!from && !to) return '';
+  if (from && !to) return formatTime12(from);
+  if (!from && to) return formatTime12(to);
+  if (from && to) {
+    const startMeridiem = formatTime12(from, 'start').slice(-1);
+    const endMeridiem = formatTime12(to, 'end').slice(-1);
+    const startLabel = formatTime12(from, 'start').replace(/ [صم]$/, '');
+    const endLabel = formatTime12(to, 'end').replace(/ [صم]$/, '');
+    if (startMeridiem === endMeridiem) {
+      return `${startLabel} – ${endLabel} ${endMeridiem}`;
+    }
+    return `${startLabel} ${startMeridiem} – ${endLabel} ${endMeridiem}`;
+  }
+  return '';
+}
+
+export function clockEmoji(time: string | null): string {
+  const normalized = normalizeTime(time);
+  if (!normalized) return '•';
+  const minutes = timeToMinutes(normalized) ?? 0;
+  const hour24 = Math.floor(minutes / 60) % 24;
+  const hour12 = hour24 % 12;
+  return CLOCK_EMOJI[hour12] ?? '•';
+}
+
+/** Label used in the case-prep block header: 1 / 2 / 3+ students. */
+export function prepCountLabel(count: number): string {
+  if (count === 1) return 'اللي عليه';
+  if (count === 2) return 'الاتنين اللي عليهم';
+  return 'اللي عليهم';
+}
+
+function whenWord(mode: SendRunType, targetDate: string, todayDate: string): string {
+  if (mode === 'morning') return 'النهاردة';
+  return targetDate === todayDate ? 'النهاردة' : 'بكرة';
+}
+
+function taskBlockLines(task: TaskRow): string[] {
+  const lines: string[] = [];
+  const range = formatTimeRange(task.start_time, task.end_time);
+  const clock = clockEmoji(task.start_time);
+  if (range) {
+    lines.push(`${clock} ${range}: *${task.title}*`);
+  } else {
+    lines.push(`• *${task.title}*`);
+  }
+  if (task.location) lines.push(`📍 ${task.location}`);
+  if (task.details) lines.push(`_${task.details}_`);
+  return lines;
+}
+
+function extraTaskLines(task: TaskRow): string[] {
+  const range = formatTimeRange(task.start_time, task.end_time);
+  const head = range ? `• *${task.title}* — ${range}` : `• *${task.title}*`;
+  const lines = [head];
+  if (task.location) lines.push(`  📍 ${task.location}`);
+  if (task.details) lines.push(`  _${task.details}_`);
+  return lines;
+}
+
+function prepBlockLines(
+  plan: PlannedAssignment,
+  mode: SendRunType,
+  targetDate: string,
+  todayDate: string,
+  mentions: string[],
+): string[] {
+  const when = whenWord(mode, targetDate, todayDate);
+  const label = `${prepCountLabel(plan.members.length)} تحضير حالة ${plan.taskTitle} ${when}:`;
+  const lines = [`📋 *${label}*`];
+  plan.members.forEach((member, index) => {
+    const position = `${index + 1}-`;
+    if (member.phone) {
+      const digits = member.phone.replace(/[^\d]/g, '');
+      lines.push(`${position} @${digits} (${member.name})`);
+      mentions.push(`${digits}@s.whatsapp.net`);
+    } else {
+      lines.push(`${position} ${member.name}`);
+    }
+  });
+  return lines;
+}
+
+export function buildMessage(input: FormatInput): FormatResult {
+  const { mode, targetDate, todayDate, settings, plans } = input;
+  const tasks = sortTasksForDisplay(input.tasks).map((task) => ({
+    ...task,
+    start_time: normalizeTime(task.start_time),
+    end_time: normalizeTime(task.end_time),
+  }));
+
+  const clinical = tasks.filter((task) => CLINICAL_CATEGORIES.includes(task.category));
+  const lectures = tasks.filter((task) => task.category === 'lecture');
+  const extras = tasks.filter((task) => EXTRA_CATEGORIES.includes(task.category));
+  const mentions: string[] = [];
+  const lines: string[] = [];
+
+  if (mode === 'morning') {
+    lines.push(`☀️ صباح الخير — جدول النهاردة — ${formatArabicDate(targetDate)}`);
+  } else {
+    if (settings.header_text.trim()) lines.push(settings.header_text.trim());
+    lines.push(`📅 *جدول بكرة — ${formatArabicDate(targetDate)}*`);
+  }
+  lines.push(SEPARATOR);
+
+  if (clinical.length > 0) {
+    lines.push('🩺 *العملي:*');
+    for (const task of clinical) lines.push(...taskBlockLines(task));
+  }
+
+  if (lectures.length > 0) {
+    if (clinical.length > 0) lines.push('');
+    lines.push('🎓 *المحاضرات:*');
+    for (const task of lectures) lines.push(...taskBlockLines(task));
+  }
+
+  if (extras.length > 0) {
+    if (clinical.length > 0 || lectures.length > 0) lines.push('');
+    lines.push('📌 *مهام وتنبيهات إضافية:*');
+    for (const task of extras) lines.push(...extraTaskLines(task));
+  }
+
+  if (tasks.length === 0) {
+    lines.push(`مفيش جدول ${whenWord(mode, targetDate, todayDate)} — يوم راحة 🌴`);
+  }
+
+  const orderedPlans = plans.filter((plan) => plan.members.length > 0);
+  if (orderedPlans.length > 0) {
+    lines.push('');
+    for (const plan of orderedPlans) {
+      lines.push(...prepBlockLines(plan, mode, targetDate, todayDate, mentions));
+    }
+  }
+
+  lines.push('', SEPARATOR);
+
+  if (settings.show_exam_countdowns) {
+    const countdowns = upcomingExams(input.exams, todayDate);
+    if (countdowns.length > 0) {
+      lines.push('⏳ *العد التنازلي للامتحانات:*');
+      for (const item of countdowns) {
+        lines.push(`• باقي على ${item.exam.title}: *${item.label}*`);
+      }
+      lines.push('');
+    }
+  }
+
+  if (settings.footer_text.trim()) lines.push(settings.footer_text.trim());
+  if (settings.public_view_enabled && input.publicUrl) {
+    lines.push(`🔗 جدول الأسبوع: ${input.publicUrl}`);
+  }
+
+  const text = lines
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .replace(/\n+$/, '')
+    .trim();
+
+  return { text, mentions: dedupe(mentions) };
+}
+
+function dedupe(values: string[]): string[] {
+  return Array.from(new Set(values));
+}
+
+/** Short notice for a cancelled day (day_overrides.send_cancellation_notice). */
+export function buildCancellationMessage(input: {
+  targetDate: string;
+  settings: SettingsRow;
+  reason: string | null;
+}): FormatResult {
+  const when = 'بكرة';
+  const lines: string[] = [];
+  if (input.settings.header_text.trim()) lines.push(input.settings.header_text.trim());
+  lines.push(`📅 *${formatArabicDate(input.targetDate)}*`);
+  lines.push(SEPARATOR);
+  lines.push(`🚫 *مفيش ${when === 'بكرة' ? 'دراسة بكرة' : 'دراسة'}* — اليوم إجازة.`);
+  if (input.reason) lines.push(`السبب: _${input.reason}_`);
+  lines.push('', 'استريحوا 🌴');
+  if (input.settings.footer_text.trim()) lines.push('', input.settings.footer_text.trim());
+  return { text: lines.join('\n').replace(/\n{3,}/g, '\n\n').trim(), mentions: [] };
+}
+
+/**
+ * WhatsApp rejects very long single messages. Splits on line boundaries at the
+ * separator when possible, and never mid-line.
+ */
+export function splitMessage(text: string, limit = MAX_MESSAGE_LENGTH): string[] {
+  if (text.length <= limit) return [text];
+  const parts: string[] = [];
+  let current: string[] = [];
+  let length = 0;
+
+  const flush = (): void => {
+    if (current.length > 0) {
+      parts.push(current.join('\n').trim());
+      current = [];
+      length = 0;
+    }
+  };
+
+  for (const line of text.split('\n')) {
+    const addition = current.length === 0 ? line.length : line.length + 1;
+    if (length + addition > limit && current.length > 0) {
+      flush();
+    }
+    current.push(line);
+    length += addition;
+  }
+  flush();
+  return parts.filter((part) => part.length > 0);
+}

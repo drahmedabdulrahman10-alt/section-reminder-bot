@@ -1,0 +1,88 @@
+name: WhatsApp section reminder
+
+# Two triggers:
+#   * an HOURLY cron. The workflow itself decides nothing: send.ts exits
+#     immediately unless the current Africa/Cairo hour equals the send hour in
+#     Settings (plus a short catch-up window). That is why Egypt's DST switch
+#     needs no edit here, unlike a fixed UTC cron such as "7 19 * * *".
+#   * a weekly heartbeat that makes a trivial commit, because GitHub disables
+#     scheduled workflows after 60 days of repository inactivity and this bot
+#     writes to Supabase, never to the repo.
+on:
+  schedule:
+    - cron: '0 * * * *'
+    - cron: '0 3 * * 0'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Which run to do'
+        type: choice
+        options: [manual, evening, morning]
+        default: manual
+      date:
+        description: 'Optional YYYY-MM-DD (defaults to the mode date)'
+        required: false
+      dry_run:
+        description: 'Print the message without sending it'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: section-reminder
+  cancel-in-progress: false
+
+jobs:
+  send:
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '0 * * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: bot
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: bot/package-lock.json
+
+      - run: npm ci
+
+      - name: Send reminder
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+          PUBLIC_SITE_URL: ${{ secrets.PUBLIC_SITE_URL }}
+          TZ: Africa/Cairo
+          INPUT_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'auto' }}
+          INPUT_DATE: ${{ inputs.date }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          args=(--mode="$INPUT_MODE")
+          if [ -n "${INPUT_DATE:-}" ]; then args+=(--date="$INPUT_DATE"); fi
+          if [ "${INPUT_DRY_RUN:-}" = "true" ]; then args+=(--dry-run); fi
+          echo "running: tsx src/send.ts ${args[*]}"
+          npx tsx src/send.ts "${args[@]}"
+
+  heartbeat:
+    if: github.event_name == 'schedule' && github.event.schedule == '0 3 * * 0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Keep the schedule alive
+        run: |
+          set -euo pipefail
+          date -u '+%Y-%m-%dT%H:%M:%SZ' > .heartbeat
+          git config user.name 'section-reminder-bot'
+          git config user.email 'actions@users.noreply.github.com'
+          git add .heartbeat
+          git commit -m "chore: weekly heartbeat $(date -u +%Y-%m-%d)" || echo "nothing to commit"
+          git push

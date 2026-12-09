@@ -1,0 +1,404 @@
+/**
+ * The scheduled job.
+ *
+ *   npm run send -- --mode=evening            # tomorrow's reminder
+ *   npm run send -- --mode=morning            # today's reminder
+ *   npm run send -- --mode=manual --date=2026-12-10
+ *   npm run send -- --mode=auto               # what the hourly cron runs
+ *   npm run send -- --mode=evening --dry-run  # print only, touch nothing
+ *
+ * `auto` is the DST-proof entry point: GitHub fires the workflow every hour and
+ * this process exits immediately unless the current Africa/Cairo hour is the
+ * configured send hour (plus a short catch-up window for late cron fires).
+ */
+
+import 'dotenv/config';
+import { readFile } from 'node:fs/promises';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import {
+  commitRotations,
+  createServiceClient,
+  datasetWindow,
+  hasSent,
+  loadDataset,
+  loadExams,
+  loadSettings,
+  loadTasksForDate,
+  logSend,
+} from './supabase.js';
+import { buildCancellationMessage, buildMessage, splitMessage } from './format.js';
+import { commitPayload, planDate } from './rotation.js';
+import type {
+  DayOverrideRow,
+  ExamRow,
+  RotationDataset,
+  RotationAssignmentRow,
+  RotationMemberRow,
+  RotationRow,
+  SendMode,
+  SendRunType,
+  SettingsRow,
+  TaskRow,
+} from './types.js';
+import { DEFAULT_SETTINGS } from './types.js';
+import { addDays, cairoParts, cairoToday, isWithinSendWindow, normalizeTime } from './time.js';
+import { bareJid, connectWhatsApp, LoggedOutError } from './wa.js';
+
+interface Options {
+  mode: SendMode;
+  dryRun: boolean;
+  date: string | null;
+  fixture: string | null;
+  force: boolean;
+}
+
+function parseArgs(argv: string[]): Options {
+  const read = (name: string): string | null => {
+    const prefix = `--${name}=`;
+    const found = argv.find((arg) => arg.startsWith(prefix));
+    return found ? found.slice(prefix.length) : null;
+  };
+
+  const modeRaw = (read('mode') ?? 'evening').toLowerCase();
+  const modes: SendMode[] = ['evening', 'morning', 'manual', 'auto'];
+  if (!modes.includes(modeRaw as SendMode)) {
+    throw new Error(`--mode لازم يكون واحد من: ${modes.join(', ')}`);
+  }
+
+  const date = read('date');
+  if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    throw new Error('--date لازم يكون بالصيغة YYYY-MM-DD');
+  }
+
+  return {
+    mode: modeRaw as SendMode,
+    dryRun: argv.includes('--dry-run'),
+    date,
+    fixture: read('fixture'),
+    force: argv.includes('--force'),
+  };
+}
+
+interface RunTypeResolution {
+  runType: SendRunType | null;
+  reason: string;
+}
+
+/**
+ * Which run (if any) should happen right now. Explicit evening/morning runs
+ * respect the same window unless --force is passed, so a stray scheduled fire
+ * can never send at the wrong hour.
+ */
+export function resolveRunType(
+  mode: SendMode,
+  settings: SettingsRow,
+  now: Date,
+  force: boolean,
+): RunTypeResolution {
+  const hour = cairoParts(now).hour;
+
+  if (mode === 'manual') return { runType: 'manual', reason: 'manual' };
+
+  const eveningAllowed =
+    settings.evening_enabled &&
+    (force || isWithinSendWindow(hour, settings.evening_send_hour, settings.send_catchup_hours));
+  const morningAllowed =
+    settings.morning_enabled &&
+    (force || isWithinSendWindow(hour, settings.morning_send_hour, settings.send_catchup_hours));
+
+  if (mode === 'auto') {
+    if (eveningAllowed) return { runType: 'evening', reason: 'evening window' };
+    if (morningAllowed) return { runType: 'morning', reason: 'morning window' };
+    return {
+      runType: null,
+      reason: `الساعة ${hour} بتوقيت القاهرة مش وقت إرسال (المسائي ${settings.evening_send_hour}، الصباحي ${settings.morning_send_hour}) — خروج.`,
+    };
+  }
+
+  if (mode === 'evening') {
+    if (!settings.evening_enabled) return { runType: null, reason: 'تذكير المساء مقفول من الإعدادات.' };
+    if (!eveningAllowed) {
+      return {
+        runType: null,
+        reason: `الساعة ${hour} بره نافذة الإرسال المسائي (${settings.evening_send_hour} +${settings.send_catchup_hours}س). استخدم --force للتجربة.`,
+      };
+    }
+    return { runType: 'evening', reason: 'evening window' };
+  }
+
+  if (!settings.morning_enabled) return { runType: null, reason: 'تذكير الصباح مقفول من الإعدادات.' };
+  if (!morningAllowed) {
+    return {
+      runType: null,
+      reason: `الساعة ${hour} بره نافذة الإرسال الصباحي (${settings.morning_send_hour} +${settings.send_catchup_hours}س). استخدم --force للتجربة.`,
+    };
+  }
+  return { runType: 'morning', reason: 'morning window' };
+}
+
+function defaultTargetDate(runType: SendRunType, today: string): string {
+  return runType === 'evening' ? addDays(today, 1) : today;
+}
+
+function publicUrl(settings: SettingsRow): string | null {
+  if (!settings.public_view_enabled) return null;
+  const base = (process.env.PUBLIC_SITE_URL ?? '').trim().replace(/\/+$/, '');
+  if (!base) return null;
+  return `${base}/week`;
+}
+
+interface MessageBundle {
+  text: string;
+  mentions: string[];
+  parts: string[];
+  cancelled: boolean;
+}
+
+function buildBundle(input: {
+  runType: SendRunType;
+  targetDate: string;
+  todayDate: string;
+  tasks: TaskRow[];
+  plans: ReturnType<typeof planDate>;
+  exams: ExamRow[];
+  settings: SettingsRow;
+  override: DayOverrideRow | undefined;
+}): MessageBundle {
+  if (input.override?.is_cancelled) {
+    const notice = buildCancellationMessage({
+      targetDate: input.targetDate,
+      settings: input.settings,
+      reason: input.override.reason,
+    });
+    return { ...notice, parts: splitMessage(notice.text), cancelled: true };
+  }
+  const message = buildMessage({
+    mode: input.runType,
+    targetDate: input.targetDate,
+    todayDate: input.todayDate,
+    tasks: input.tasks,
+    plans: input.plans.plans,
+    exams: input.exams,
+    settings: input.settings,
+    publicUrl: publicUrl(input.settings),
+  });
+  return { ...message, parts: splitMessage(message.text), cancelled: false };
+}
+
+function printDryRun(bundle: MessageBundle, plans: ReturnType<typeof planDate>): void {
+  console.log('');
+  console.log('════════ DRY RUN — الرسالة ════════');
+  console.log(bundle.text);
+  console.log('═══════════════════════════════════');
+  console.log('');
+  console.log('mentions: ' + JSON.stringify(bundle.mentions));
+  console.log('عدد الرسائل: ' + bundle.parts.length + ' (الحد 3000 حرف)');
+  console.log('');
+  console.log('─── الدور (preview، مش هيتثبت) ───');
+  if (plans.cancelled) {
+    console.log(`اليوم ملغي: ${plans.cancelReason ?? 'بدون سبب'}`);
+  }
+  if (plans.plans.length === 0 && !plans.cancelled) {
+    console.log('مفيش حالات محتاجة تحضير.');
+  }
+  for (const plan of plans.plans) {
+    const names = plan.members.map((member) => member.name).join(' + ');
+    console.log(
+      `• ${plan.taskTitle}: ${names} [${plan.status}/${plan.source}] (${plan.rotationName}, من ${plan.startIndex})`,
+    );
+  }
+  console.log('');
+}
+
+async function sendToGroup(
+  client: SupabaseClient,
+  settings: SettingsRow,
+  bundle: MessageBundle,
+): Promise<void> {
+  const groupJid = settings.group_jid?.trim();
+  if (!groupJid) {
+    throw new Error('مفيش group_jid في الإعدادات. شغّل npm run groups وحط الـ JID من صفحة الإعدادات.');
+  }
+
+  const session = await connectWhatsApp(client);
+  try {
+    const meta = await session.sock.groupMetadata(groupJid);
+    const me = bareJid(session.sock.user?.id);
+    const isMember = (meta.participants ?? []).some((participant) => bareJid(participant.id) === me);
+    if (!isMember) {
+      throw new Error('رقم البوت مش عضو في الجروب ده. ضيفه الأول وبعدين جرّب تاني.');
+    }
+
+    for (const [index, part] of bundle.parts.entries()) {
+      const sent = await session.sock.sendMessage(groupJid, {
+        text: part,
+        ...(index === 0 && bundle.mentions.length > 0 ? { mentions: bundle.mentions } : {}),
+      });
+      console.log(`📤 اتبعتت رسالة ${index + 1}/${bundle.parts.length} (id: ${sent?.key?.id ?? '—'})`);
+    }
+  } finally {
+    await session.close();
+  }
+}
+
+async function runWithSupabase(options: Options): Promise<number> {
+  const client = createServiceClient();
+  const settings = await loadSettings(client);
+  const todayDate = cairoToday();
+  const resolution = resolveRunType(options.mode, settings, new Date(), options.force);
+
+  if (!resolution.runType) {
+    console.log(`⏭️ ${resolution.reason}`);
+    return 0;
+  }
+
+  const runType = resolution.runType;
+  const targetDate = options.date ?? defaultTargetDate(runType, todayDate);
+
+  if (runType !== 'manual' && (await hasSent(client, runType, targetDate))) {
+    console.log(`✅ في تذكير ${runType} اتبعت خلاص لـ ${targetDate} — مش هبعت تاني.`);
+    return 0;
+  }
+
+  const window = datasetWindow(targetDate);
+  const dataset = await loadDataset(client, window.from, window.to);
+  const override = dataset.dayOverrides.find((row) => row.override_date === targetDate);
+
+  if (override?.is_cancelled && !override.send_cancellation_notice) {
+    console.log(`⏭️ ${targetDate} يوم ملغي (${override.reason ?? 'بدون سبب'}) — مش هيتبعت حاجة.`);
+    await logSend(client, {
+      runType,
+      targetDate,
+      status: 'skipped',
+      error: 'Cancelled day',
+    });
+    return 0;
+  }
+
+  const tasks = await loadTasksForDate(client, targetDate);
+  const exams = await loadExams(client);
+  const plans = planDate(targetDate, tasks, dataset);
+
+  if (!override?.is_cancelled && tasks.length === 0 && !settings.send_empty_day) {
+    console.log(`⏭️ مفيش مهام على ${targetDate} و send_empty_day مقفول — مش هيتبعت حاجة.`);
+    await logSend(client, {
+      runType,
+      targetDate,
+      status: 'skipped',
+      error: 'No tasks',
+    });
+    return 0;
+  }
+
+  const bundle = buildBundle({
+    runType,
+    targetDate,
+    todayDate,
+    tasks,
+    plans,
+    exams,
+    settings,
+    override,
+  });
+
+  if (options.dryRun) {
+    printDryRun(bundle, plans);
+    return 0;
+  }
+
+  try {
+    await sendToGroup(client, settings, bundle);
+    if (!bundle.cancelled && runType !== 'morning') {
+      await commitRotations(client, targetDate, commitPayload(plans.plans));
+    }
+    await logSend(client, {
+      runType,
+      targetDate,
+      status: 'sent',
+      messageText: bundle.text,
+    });
+    console.log(`✅ تم إرسال تذكير ${runType} لـ ${targetDate}.`);
+    return 0;
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    await logSend(client, { runType, targetDate, status: 'failed', error: message });
+    throw error;
+  }
+}
+
+interface Fixture {
+  settings?: Partial<SettingsRow>;
+  members: RotationDataset['members'];
+  rotations: RotationRow[];
+  rotation_members: RotationMemberRow[];
+  rotation_assignments?: RotationAssignmentRow[];
+  day_overrides?: DayOverrideRow[];
+  tasks: TaskRow[];
+  exams: ExamRow[];
+}
+
+async function runWithFixture(options: Options): Promise<number> {
+  if (!options.dryRun) {
+    throw new Error('--fixture بيشتغل مع --dry-run بس. الإرسال الحقيقي لازم يكون من Supabase.');
+  }
+  const path = options.fixture as string;
+  const raw = await readFile(path, 'utf8');
+  const fixture = JSON.parse(raw) as Fixture;
+
+  const settings: SettingsRow = { ...DEFAULT_SETTINGS, ...(fixture.settings ?? {}) };
+  const todayDate = options.date ?? cairoToday();
+  const runType: SendRunType = options.mode === 'auto' ? 'evening' : options.mode;
+  const targetDate = options.date ?? defaultTargetDate(runType, todayDate);
+  // With --date the run is a rehearsal for that day, so countdowns and the
+  // "بكرة / النهاردة" wording stay anchored to it.
+  const referenceDate = options.date
+    ? runType === 'evening'
+      ? addDays(targetDate, -1)
+      : targetDate
+    : todayDate;
+
+  const dataset: RotationDataset = {
+    members: fixture.members,
+    rotations: fixture.rotations,
+    rotationMembers: fixture.rotation_members,
+    assignments: fixture.rotation_assignments ?? [],
+    dayOverrides: fixture.day_overrides ?? [],
+  };
+
+  const tasks = fixture.tasks
+    .filter((task) => task.task_date === targetDate)
+    .map((task) => ({ ...task, start_time: normalizeTime(task.start_time), end_time: normalizeTime(task.end_time) }));
+  const override = dataset.dayOverrides.find((row) => row.override_date === targetDate);
+  const plans = planDate(targetDate, fixture.tasks, dataset);
+
+  const bundle = buildBundle({
+    runType,
+    targetDate,
+    todayDate: referenceDate,
+    tasks,
+    plans,
+    exams: fixture.exams,
+    settings,
+    override,
+  });
+
+  console.log(`📄 fixture: ${path}`);
+  printDryRun(bundle, plans);
+  return 0;
+}
+
+async function main(): Promise<number> {
+  const options = parseArgs(process.argv.slice(2));
+  return options.fixture ? runWithFixture(options) : runWithSupabase(options);
+}
+
+main()
+  .then((code) => process.exit(code))
+  .catch((error: unknown) => {
+    if (error instanceof LoggedOutError) {
+      console.error(`❌ ${error.message}`);
+    } else {
+      console.error('❌ فشل الإرسال:', error instanceof Error ? error.message : error);
+    }
+    process.exit(1);
+  });
