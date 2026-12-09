@@ -1,18 +1,12 @@
-import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useState } from 'react';
 import { useAuth } from '../lib/auth';
 import { Button, Card, ErrorNote, Field, Input } from '../components/ui';
 
 export function Login() {
-  const { signIn, error, session } = useAuth();
-  const navigate = useNavigate();
+  const { signIn, error } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    if (session) navigate('/', { replace: true });
-  }, [session, navigate]);
 
   const submit = async (): Promise<void> => {
     setBusy(true);

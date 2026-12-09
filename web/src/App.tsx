@@ -1,4 +1,4 @@
-import { Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout';
 import { Button, Card, Spinner } from './components/ui';
 import { AuthProvider, useAuth } from './lib/auth';
@@ -88,6 +88,7 @@ function AdminApp() {
           <Route path="import" element={<ImportData />} />
           <Route path="settings" element={<SettingsPage />} />
         </Route>
+        <Route path="login" element={<Navigate to="/" replace />} />
       </Routes>
     </DataProvider>
   );
