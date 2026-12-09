@@ -27,6 +27,9 @@ function argValue(name: string): string | null {
 async function askPhone(): Promise<string | null> {
   const fromArg = argValue('phone');
   if (fromArg) return normalizeEgyptPhone(fromArg);
+  // Non-interactive runs (a log, a sandbox, a script) set BOT_PHONE_NUMBER.
+  const fromEnv = process.env.BOT_PHONE_NUMBER?.trim();
+  if (fromEnv) return normalizeEgyptPhone(fromEnv);
   const rl = readline.createInterface({ input, output });
   try {
     const answer = await rl.question('اكتب رقم واتساب البوت بالصيغة الدولية (مثال 201012345678): ');
