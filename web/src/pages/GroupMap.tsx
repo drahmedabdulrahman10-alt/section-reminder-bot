@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Badge, Button, Card, Empty, ErrorNote, Input, Spinner } from '../components/ui';
 import { copyText } from '../lib/clipboard';
 import { useData } from '../lib/data';
@@ -60,6 +60,8 @@ export function GroupMap() {
   const [picker, setPicker] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [copied, setCopied] = useState<'idle' | 'done' | 'failed'>('idle');
+  const hadSaved = useRef<boolean>(typeof localStorage !== 'undefined' && localStorage.getItem(STORAGE_KEY) !== null);
+  const [hydrated, setHydrated] = useState(hadSaved.current);
   const [showText, setShowText] = useState(false);
 
   useEffect(() => {
@@ -110,8 +112,8 @@ export function GroupMap() {
 
   // First visit: pre-select the single-name suggestions, clearly marked as unconfirmed.
   useEffect(() => {
+    if (hydrated) return;
     if (!rows || rows.length === 0 || members.length === 0) return;
-    if (localStorage.getItem(STORAGE_KEY)) return;
     const next: Record<string, string> = {};
     for (const row of visible) {
       const orders = row.wa_name ? SUGGEST[row.wa_name] : undefined;
@@ -120,15 +122,17 @@ export function GroupMap() {
       if (member && !next[member.id]) next[member.id] = row.jid;
     }
     if (Object.keys(next).length > 0) setSaved({ map: next, notIn: [] });
-  }, [rows, members, visible]);
+    setHydrated(true);
+  }, [hydrated, rows, members, visible]);
 
   useEffect(() => {
+    if (!hydrated) return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
     } catch {
       // private mode: the page still works, it just will not remember
     }
-  }, [saved]);
+  }, [saved, hydrated]);
 
   const mappedCount = members.filter((m) => saved.map[m.id]).length;
   const notInSet = useMemo(() => new Set(saved.notIn), [saved.notIn]);
