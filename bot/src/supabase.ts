@@ -20,6 +20,7 @@ import type {
   TaskRow,
 } from './types.js';
 import { DEFAULT_SETTINGS } from './types.js';
+import type { PendingMessageRow } from './approval.js';
 import { addDays, normalizeTime } from './time.js';
 
 export function requireEnv(name: string): string {
@@ -181,4 +182,118 @@ export async function commitRotations(
 
 export function datasetWindow(date: string): { from: string; to: string } {
   return { from: addDays(date, -1), to: addDays(date, 1) };
+}
+
+// ── Approval gate ────────────────────────────────────────────────────────────
+
+export interface PendingInput {
+  runType: SendRunType;
+  targetDate: string;
+  messageText: string;
+  parts: string[];
+  mentions: string[];
+  commitPayload: unknown[];
+}
+
+/**
+ * Stores a composed message for approval. Returns created=false when an open
+ * row already exists for the same run and date (the partial unique index does
+ * the enforcing, so two hourly runs cannot queue the same message twice).
+ */
+export async function savePendingMessage(
+  client: SupabaseClient,
+  input: PendingInput,
+): Promise<{ created: boolean; id: string }> {
+  const { data, error } = await client
+    .from('pending_messages')
+    .insert({
+      run_type: input.runType,
+      target_date: input.targetDate,
+      message_text: input.messageText,
+      parts: input.parts,
+      mentions: input.mentions,
+      commit_payload: input.commitPayload,
+      status: 'pending',
+    })
+    .select('id')
+    .single();
+
+  if (error) {
+    if (error.code === '23505') {
+      const { data: existing } = await client
+        .from('pending_messages')
+        .select('id')
+        .eq('run_type', input.runType)
+        .eq('target_date', input.targetDate)
+        .in('status', ['pending', 'approved'])
+        .maybeSingle();
+      return { created: false, id: (existing as { id: string } | null)?.id ?? '' };
+    }
+    throw new Error(`فشل تخزين الرسالة للموافقة: ${error.message}`);
+  }
+  return { created: true, id: (data as { id: string }).id };
+}
+
+export async function listPendingMessages(client: SupabaseClient): Promise<PendingMessageRow[]> {
+  const { data, error } = await client
+    .from('pending_messages')
+    .select('*')
+    .order('target_date', { ascending: true })
+    .order('created_at', { ascending: false })
+    .limit(50);
+  if (error) throw new Error(`فشل تحميل الرسائل المستنية: ${error.message}`);
+  return (data ?? []) as PendingMessageRow[];
+}
+
+export async function listApproved(client: SupabaseClient): Promise<PendingMessageRow[]> {
+  const { data, error } = await client
+    .from('pending_messages')
+    .select('*')
+    .eq('status', 'approved')
+    .order('created_at', { ascending: true })
+    .limit(20);
+  if (error) throw new Error(`فشل تحميل الرسائل المعتمدة: ${error.message}`);
+  return (data ?? []) as PendingMessageRow[];
+}
+
+export async function getPendingMessage(
+  client: SupabaseClient,
+  id: string,
+): Promise<PendingMessageRow | null> {
+  const { data, error } = await client.from('pending_messages').select('*').eq('id', id).maybeSingle();
+  if (error) throw new Error(`فشل تحميل الرسالة: ${error.message}`);
+  return (data as PendingMessageRow | null) ?? null;
+}
+
+export async function decidePending(
+  client: SupabaseClient,
+  id: string,
+  status: 'approved' | 'rejected',
+  decidedBy: string | null = null,
+): Promise<void> {
+  const { error } = await client
+    .from('pending_messages')
+    .update({ status, decided_at: new Date().toISOString(), decided_by: decidedBy })
+    .eq('id', id);
+  if (error) throw new Error(`فشل تسجيل القرار: ${error.message}`);
+}
+
+export async function markPendingSent(client: SupabaseClient, id: string): Promise<void> {
+  const { error } = await client
+    .from('pending_messages')
+    .update({ status: 'sent', sent_at: new Date().toISOString(), send_error: null })
+    .eq('id', id);
+  if (error) throw new Error(`فشل تعليم الرسالة كمُرسلة: ${error.message}`);
+}
+
+export async function markPendingFailed(
+  client: SupabaseClient,
+  id: string,
+  message: string,
+): Promise<void> {
+  const { error } = await client
+    .from('pending_messages')
+    .update({ status: 'failed', send_error: message })
+    .eq('id', id);
+  if (error) throw new Error(`فشل تعليم الرسالة كفاشلة: ${error.message}`);
 }

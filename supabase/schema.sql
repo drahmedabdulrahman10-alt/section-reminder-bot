@@ -468,3 +468,51 @@ grant execute on function public.commit_rotation_assignments(date, jsonb) to ser
 --   values ('00000000-0000-0000-0000-000000000000', 'أحمد')
 --   on conflict (user_id) do nothing;
 -- ============================================================================
+
+-- ============================================================================
+-- Approval gate
+--
+-- The scheduled job never sends on its own. It composes the message and stores
+-- it here as 'pending'. A human approves that exact row in the dashboard (or
+-- with `npm run send -- --approve=<id>`), and only an 'approved' row is ever
+-- delivered to the group.
+-- ============================================================================
+create table if not exists public.pending_messages (
+  id uuid primary key default gen_random_uuid(),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  target_date date not null,
+  run_type text not null check (run_type in ('evening', 'morning', 'manual')),
+  message_text text not null,
+  parts jsonb not null default '[]'::jsonb,
+  mentions jsonb not null default '[]'::jsonb,
+  commit_payload jsonb not null default '[]'::jsonb,
+  status text not null default 'pending'
+    check (status in ('pending', 'approved', 'rejected', 'sent', 'failed')),
+  decided_at timestamptz,
+  decided_by uuid,
+  sent_at timestamptz,
+  send_error text
+);
+
+-- One open message per run and date: two hourly fires cannot queue the same one twice.
+create unique index if not exists pending_one_open_per_day
+  on public.pending_messages (run_type, target_date)
+  where status in ('pending', 'approved');
+
+create index if not exists pending_status_created_idx
+  on public.pending_messages (status, created_at desc);
+
+alter table public.pending_messages enable row level security;
+
+drop policy if exists pending_messages_admin_all on public.pending_messages;
+create policy pending_messages_admin_all on public.pending_messages
+  for all to authenticated using (public.is_admin()) with check (public.is_admin());
+
+grant select, insert, update, delete on public.pending_messages to authenticated;
+grant select, insert, update, delete on public.pending_messages to service_role;
+
+drop trigger if exists pending_messages_set_updated_at on public.pending_messages;
+create trigger pending_messages_set_updated_at
+  before update on public.pending_messages
+  for each row execute function public.set_updated_at();

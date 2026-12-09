@@ -5,6 +5,7 @@ import { useData } from '../lib/data';
 
 const NAV = [
   { to: '/', label: 'بكرة', icon: '📅' },
+  { to: '/approvals', label: 'الموافقات', icon: '✅' },
   { to: '/calendar', label: 'الأسبوع', icon: '🗓️' },
   { to: '/rotations', label: 'الدور', icon: '🔁' },
   { to: '/exams', label: 'الامتحانات', icon: '⏳' },

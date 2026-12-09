@@ -19,13 +19,21 @@ import {
   commitRotations,
   createServiceClient,
   datasetWindow,
+  decidePending,
+  getPendingMessage,
   hasSent,
+  listApproved,
   loadDataset,
   loadExams,
   loadSettings,
   loadTasksForDate,
   logSend,
+  markPendingFailed,
+  markPendingSent,
+  savePendingMessage,
 } from './supabase.js';
+import type { PendingMessageRow } from './approval.js';
+import { canDeliver } from './approval.js';
 import { buildCancellationMessage, buildMessage, splitMessage } from './format.js';
 import { commitPayload, planDate } from './rotation.js';
 import type {
@@ -50,6 +58,8 @@ interface Options {
   date: string | null;
   fixture: string | null;
   force: boolean;
+  approve: string | null;
+  reject: string | null;
 }
 
 function parseArgs(argv: string[]): Options {
@@ -76,6 +86,8 @@ function parseArgs(argv: string[]): Options {
     date,
     fixture: read('fixture'),
     force: argv.includes('--force'),
+    approve: read('approve'),
+    reject: read('reject'),
   };
 }
 
@@ -210,10 +222,16 @@ function printDryRun(bundle: MessageBundle, plans: ReturnType<typeof planDate>):
   console.log('');
 }
 
+interface Deliverable {
+  text: string;
+  parts: string[];
+  mentions: string[];
+}
+
 async function sendToGroup(
   client: SupabaseClient,
   settings: SettingsRow,
-  bundle: MessageBundle,
+  bundle: Deliverable,
 ): Promise<void> {
   const groupJid = settings.group_jid?.trim();
   if (!groupJid) {
@@ -244,6 +262,10 @@ async function sendToGroup(
 async function runWithSupabase(options: Options): Promise<number> {
   const client = createServiceClient();
   const settings = await loadSettings(client);
+
+  // Approved messages go out first, whatever the hour: a human already said yes.
+  if (!options.dryRun) await drainApproved(client, settings);
+
   const todayDate = cairoToday();
   const resolution = resolveRunType(options.mode, settings, new Date(), options.force);
 
@@ -306,24 +328,100 @@ async function runWithSupabase(options: Options): Promise<number> {
     return 0;
   }
 
+  const stored = await savePendingMessage(client, {
+    runType,
+    targetDate,
+    messageText: bundle.text,
+    parts: bundle.parts,
+    mentions: bundle.mentions,
+    commitPayload:
+      !bundle.cancelled && runType !== 'morning' ? commitPayload(plans.plans) : [],
+  });
+
+  if (stored.created) {
+    console.log(`📝 الرسالة اتخزنت للموافقة (id: ${stored.id}) — مفيش حاجة هتتبعت غير لما توافق عليها.`);
+  } else {
+    console.log(`⏳ فيه رسالة مستنية الموافقة لنفس اليوم بالفعل (id: ${stored.id}).`);
+  }
+  return 0;
+}
+
+/** Sends one approved row and records the outcome. Used by the drain and by --approve. */
+async function deliverPending(
+  client: SupabaseClient,
+  settings: SettingsRow,
+  row: PendingMessageRow,
+): Promise<boolean> {
+  if (!canDeliver(row.status)) {
+    console.log(`⏭️ الرسالة ${row.id} حالتها "${row.status}" — مش هتتبعت.`);
+    return false;
+  }
   try {
-    await sendToGroup(client, settings, bundle);
-    if (!bundle.cancelled && runType !== 'morning') {
-      await commitRotations(client, targetDate, commitPayload(plans.plans));
-    }
-    await logSend(client, {
-      runType,
-      targetDate,
-      status: 'sent',
-      messageText: bundle.text,
+    await sendToGroup(client, settings, {
+      text: row.message_text,
+      parts: row.parts,
+      mentions: row.mentions,
     });
-    console.log(`✅ تم إرسال تذكير ${runType} لـ ${targetDate}.`);
-    return 0;
+    const payload = (row.commit_payload ?? []) as Parameters<typeof commitRotations>[2];
+    if (row.run_type !== 'morning' && payload.length > 0) {
+      await commitRotations(client, row.target_date, payload);
+    }
+    await markPendingSent(client, row.id);
+    await logSend(client, {
+      runType: row.run_type,
+      targetDate: row.target_date,
+      status: 'sent',
+      messageText: row.message_text,
+    });
+    console.log(`✅ اتبعتت الرسالة المعتمدة ${row.id} لـ ${row.target_date}.`);
+    return true;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    await logSend(client, { runType, targetDate, status: 'failed', error: message });
-    throw error;
+    await markPendingFailed(client, row.id, message);
+    await logSend(client, {
+      runType: row.run_type,
+      targetDate: row.target_date,
+      status: 'failed',
+      error: message,
+    });
+    console.error(`❌ فشل إرسال الرسالة المعتمدة ${row.id}: ${message}`);
+    return false;
   }
+}
+
+/** Delivers every approved row. Runs on each workflow tick, before composing. */
+async function drainApproved(client: SupabaseClient, settings: SettingsRow): Promise<void> {
+  const rows = await listApproved(client);
+  if (rows.length === 0) return;
+  console.log(`📬 فيه ${rows.length} رسالة معتمدة مستنية الإرسال.`);
+  for (const row of rows) {
+    await deliverPending(client, settings, row);
+  }
+}
+
+async function runApprove(id: string): Promise<number> {
+  const client = createServiceClient();
+  const settings = await loadSettings(client);
+  const row = await getPendingMessage(client, id);
+  if (!row) throw new Error(`مفيش رسالة بالمعرّف ${id}.`);
+  if (row.status === 'sent') {
+    console.log('✅ الرسالة دي اتبعتت خلاص.');
+    return 0;
+  }
+  if (row.status === 'rejected') throw new Error('الرسالة دي مرفوضة، مينفعش تتبعت.');
+  if (row.status === 'pending') await decidePending(client, id, 'approved');
+  const ok = await deliverPending(client, settings, { ...row, status: 'approved' });
+  return ok ? 0 : 1;
+}
+
+async function runReject(id: string): Promise<number> {
+  const client = createServiceClient();
+  const row = await getPendingMessage(client, id);
+  if (!row) throw new Error(`مفيش رسالة بالمعرّف ${id}.`);
+  if (row.status === 'sent') throw new Error('الرسالة دي اتبعتت خلاص، مينفعش تترفض.');
+  await decidePending(client, id, 'rejected');
+  console.log(`🚫 اتسجل رفض الرسالة ${id}. مفيش حاجة هتتبعت.`);
+  return 0;
 }
 
 interface Fixture {
@@ -389,6 +487,8 @@ async function runWithFixture(options: Options): Promise<number> {
 
 async function main(): Promise<number> {
   const options = parseArgs(process.argv.slice(2));
+  if (options.approve) return runApprove(options.approve);
+  if (options.reject) return runReject(options.reject);
   return options.fixture ? runWithFixture(options) : runWithSupabase(options);
 }
 

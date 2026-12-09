@@ -86,13 +86,24 @@ The dashboard imports `bot/src/format.ts`, `rotation.ts`, `countdown.ts`, `time.
 | `npm run send -- --mode=evening` | Tomorrow's reminder (default 21:00 Cairo). |
 | `npm run send -- --mode=morning` | Today's reminder (default 06:00 Cairo). |
 | `npm run send -- --mode=manual --date=YYYY-MM-DD` | Rehearsal or resend for one date. |
+| `npm run send -- --approve=<id>` | Send one pending message that was approved in the dashboard, then mark it sent. |
+| `npm run send -- --reject=<id>` | Reject one pending message. Nothing is sent. |
 | `--dry-run` | Print the message and the plan, write nothing, send nothing. |
 | `--force` | Ignore the send-hour window and the "already sent today" guard. |
-| `npm test` | Vitest, 48 tests over time, task rules, countdowns, rotation and message formatting. |
+| `npm test` | Vitest, 53 tests over time, task rules, countdowns, rotation and message formatting. |
 
 ## How the schedule runs
 
 GitHub Actions fires `reminder.yml` every hour. `send.ts --mode=auto` compares the current **Africa/Cairo** hour with `settings.evening_send_hour` (21) and `settings.morning_send_hour` (6), plus `send_catchup_hours` (2) for a late cron fire, and exits when it does not match. No fixed UTC expression, so the Egypt DST switch does not shift the reminder. A partial unique index on `send_log (run_type, target_date) where status = 'sent'` stops a double send if two runs overlap.
+
+## Approval before sending
+
+A scheduled run does not send. It composes the message, writes it to `pending_messages` with `status = 'pending'`, and exits. The dashboard tab **الموافقات** lists every pending message with its exact text and two buttons: approve or reject.
+
+* Approve sets `status = 'approved'` and records `decided_by` and `decided_at`. The text itself is frozen in the row, so a later edit of the template cannot change what gets sent.
+* The next workflow tick (or a manual dispatch) sees the approved row, sends it, and marks it `sent` with the WhatsApp message id. A failed send is marked `failed` with the error, and can be re-approved.
+* A partial unique index allows only one open (pending or approved) row per run type and date, so a second run cannot queue a duplicate.
+* Both send toggles (`evening_enabled`, `morning_enabled`) stay off by default. With them off, no message is composed at all, approved or not.
 
 A second job runs Sundays at 03:00 UTC and commits `.heartbeat`. GitHub disables scheduled workflows on repos with 60 days of no activity; that trivial commit keeps it alive.
 

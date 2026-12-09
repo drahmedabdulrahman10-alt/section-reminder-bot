@@ -4,6 +4,7 @@ import { Button, Card, Spinner } from './components/ui';
 import { AuthProvider, useAuth } from './lib/auth';
 import { DataProvider } from './lib/data';
 import { isConfigured } from './lib/supabase';
+import { Approvals } from './pages/Approvals';
 import { Exams } from './pages/Exams';
 import { ImportData } from './pages/ImportData';
 import { Login } from './pages/Login';
@@ -79,6 +80,7 @@ function AdminApp() {
       <Routes>
         <Route element={<Layout />}>
           <Route index element={<Tomorrow />} />
+          <Route path="approvals" element={<Approvals />} />
           <Route path="calendar" element={<Week />} />
           <Route path="rotations" element={<Rotations />} />
           <Route path="exams" element={<Exams />} />
