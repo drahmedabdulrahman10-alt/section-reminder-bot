@@ -49,6 +49,12 @@ export function Approvals() {
   }, [load]);
 
   const decide = async (row: PendingMessageRow, action: 'approve' | 'reject'): Promise<void> => {
+    if (action === 'approve') {
+      const ok = window.confirm(
+        'تأكيد الاعتماد؟ الرسالة دي هتتبعت للجروب في أول تشغيل بعد كده، ومش هيتسألك تاني.',
+      );
+      if (!ok) return;
+    }
     setBusy(row.id);
     setError(null);
     setNotice(null);
@@ -97,38 +103,50 @@ export function Approvals() {
 
       <pre
         dir="rtl"
-        className="mt-3 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-xl bg-[#f7f3ee] p-3 font-sans text-[13px] leading-7 text-slate-900 dark:bg-slate-900 dark:text-slate-100"
+        className="mt-3 overflow-x-auto whitespace-pre-wrap break-words rounded-xl bg-[#f7f3ee] p-3 font-sans text-[15px] leading-8 text-slate-900 dark:bg-slate-900 dark:text-slate-100"
       >
         {row.message_text}
       </pre>
 
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
-          <span>{row.message_text.length} حرف</span>
-          <span>{row.mentions.length} منشن</span>
-          <span>{row.parts.length} رسالة</span>
-          {row.send_error && <span className="text-red-600">خطأ: {row.send_error}</span>}
+      {row.mentions.length > 0 && (
+        <div className="mt-2 flex flex-wrap items-center gap-1.5" dir="ltr">
+          {row.mentions.map((mention) => (
+            <span
+              key={mention}
+              className="rounded-lg bg-slate-100 px-2 py-1 font-mono text-[11px] text-slate-600 dark:bg-slate-800 dark:text-slate-300"
+            >
+              @{mention.split('@')[0]}
+            </span>
+          ))}
         </div>
-        {actionable && (
-          <div className="flex items-center gap-2">
-            <Button
-              size="sm"
-              onClick={() => void decide(row, 'approve')}
-              disabled={busy === row.id || row.status === 'approved'}
-            >
-              {row.status === 'approved' ? '✅ معتمدة' : '✅ اعتماد'}
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => void decide(row, 'reject')}
-              disabled={busy === row.id}
-            >
-              رفض
-            </Button>
-          </div>
-        )}
+      )}
+
+      <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
+        <span>{row.message_text.length} حرف</span>
+        <span>{row.mentions.length} منشن</span>
+        <span>{row.parts.length} رسالة</span>
+        {row.send_error && <span className="text-red-600">خطأ: {row.send_error}</span>}
       </div>
+
+      {actionable && (
+        <div className="mt-3 flex gap-2">
+          <Button
+            className="flex-1 px-4 py-3 text-base"
+            onClick={() => void decide(row, 'approve')}
+            disabled={busy === row.id || row.status === 'approved'}
+          >
+            {row.status === 'approved' ? '✅ معتمدة' : '✅ اعتماد'}
+          </Button>
+          <Button
+            variant="ghost"
+            className="flex-1 px-4 py-3 text-base"
+            onClick={() => void decide(row, 'reject')}
+            disabled={busy === row.id}
+          >
+            رفض
+          </Button>
+        </div>
+      )}
     </li>
   );
 
