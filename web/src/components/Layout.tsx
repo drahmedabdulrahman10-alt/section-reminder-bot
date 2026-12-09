@@ -10,6 +10,7 @@ const NAV = [
   { to: '/rotations', label: 'الدور', icon: '🔁' },
   { to: '/exams', label: 'الامتحانات', icon: '⏳' },
   { to: '/members', label: 'الطلاب', icon: '👥' },
+  { to: '/group-map', label: 'الأرقام', icon: '📱' },
   { to: '/import', label: 'استيراد', icon: '📥' },
   { to: '/settings', label: 'الإعدادات', icon: '⚙️' },
 ];

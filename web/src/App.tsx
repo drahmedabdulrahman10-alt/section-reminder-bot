@@ -6,6 +6,7 @@ import { DataProvider } from './lib/data';
 import { isConfigured } from './lib/supabase';
 import { Approvals } from './pages/Approvals';
 import { Exams } from './pages/Exams';
+import { GroupMap } from './pages/GroupMap';
 import { ImportData } from './pages/ImportData';
 import { Login } from './pages/Login';
 import { Members } from './pages/Members';
@@ -85,6 +86,7 @@ function AdminApp() {
           <Route path="rotations" element={<Rotations />} />
           <Route path="exams" element={<Exams />} />
           <Route path="members" element={<Members />} />
+          <Route path="group-map" element={<GroupMap />} />
           <Route path="import" element={<ImportData />} />
           <Route path="settings" element={<SettingsPage />} />
         </Route>

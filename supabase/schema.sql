@@ -530,3 +530,28 @@ drop trigger if exists pending_messages_set_updated_at on public.pending_message
 create trigger pending_messages_set_updated_at
   before update on public.pending_messages
   for each row execute function public.set_updated_at();
+
+-- ============================================================================
+-- group_participants: read-only snapshot of the WhatsApp group members,
+-- used by the dashboard's phone-mapping page. Holds no credentials and is
+-- never written by the bot's send path; the page only reads it.
+-- ============================================================================
+create table if not exists public.group_participants (
+  jid text primary key,
+  lid text,
+  phone text,
+  wa_name text,
+  is_admin boolean not null default false,
+  is_super_admin boolean not null default false,
+  group_jid text not null default '120363405508356114@g.us',
+  fetched_at timestamptz not null default now()
+);
+
+alter table public.group_participants enable row level security;
+
+drop policy if exists group_participants_admin_all on public.group_participants;
+create policy group_participants_admin_all on public.group_participants
+  for all to authenticated using (public.is_admin()) with check (public.is_admin());
+
+grant select, insert, update, delete on public.group_participants to authenticated;
+grant select, insert, update, delete on public.group_participants to service_role;
