@@ -77,14 +77,34 @@ async function main(): Promise<number> {
   const timeoutArg = argValue('timeout');
   const timeoutMs = timeoutArg ? Number(timeoutArg) * 1000 : 180_000;
 
-  await waitForOpen(sock, {
-    timeoutMs,
-    onQr: (qr) => {
-      if (phone) return;
-      console.log('📷 امسح الكود ده من واتساب (الأجهزة المرتبطة):');
-      qrcode.generate(qr, { small: true });
-    },
-  });
+  // WhatsApp answers a successful pairing by closing the socket with 515
+  // (restart required). That is success, not failure: the creds are already
+  // saved, so reconnect with them and wait for the connection to open.
+  let current = sock;
+  let reconnects = 0;
+  for (;;) {
+    try {
+      await waitForOpen(current, {
+        timeoutMs,
+        onQr: (qr) => {
+          if (phone) return;
+          console.log('📷 امسح الكود ده من واتساب (الأجهزة المرتبطة):');
+          qrcode.generate(qr, { small: true });
+        },
+      });
+      break;
+    } catch (error) {
+      const statusCode = (error as { statusCode?: number }).statusCode;
+      if (statusCode === 515 && reconnects < 3) {
+        reconnects += 1;
+        console.log('🔁 واتساب طلب إعادة الاتصال بعد الربط، بنكمل…');
+        const next = await createSocket(client);
+        current = next.sock;
+        continue;
+      }
+      throw error;
+    }
+  }
 
   await auth.saveCreds();
   await auth.flush();

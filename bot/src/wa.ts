@@ -116,7 +116,11 @@ export function waitForOpen(sock: WASocket, options: WaitOptions = {}): Promise<
         if (statusCode === DisconnectReason.loggedOut) {
           reject(new LoggedOutError());
         } else {
-          reject(new Error(`الاتصال قفل (كود ${statusCode ?? 'غير معروف'}).`));
+          const error = new Error(`الاتصال قفل (كود ${statusCode ?? 'غير معروف'}).`) as Error & {
+            statusCode?: number;
+          };
+          error.statusCode = statusCode;
+          reject(error);
         }
       }
     };
