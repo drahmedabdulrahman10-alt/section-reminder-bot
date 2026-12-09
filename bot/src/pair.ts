@@ -4,6 +4,7 @@
  *
  *   npm run pair            # asks for the bot number, prints a pairing code
  *   npm run pair -- --reset # throws away the stored session first
+ *   npm run pair -- --timeout=70  # give up (and let a wrapper retry) sooner
  */
 
 import 'dotenv/config';
@@ -73,8 +74,11 @@ async function main(): Promise<number> {
     }, 2000);
   }
 
+  const timeoutArg = argValue('timeout');
+  const timeoutMs = timeoutArg ? Number(timeoutArg) * 1000 : 180_000;
+
   await waitForOpen(sock, {
-    timeoutMs: 180_000,
+    timeoutMs,
     onQr: (qr) => {
       if (phone) return;
       console.log('📷 امسح الكود ده من واتساب (الأجهزة المرتبطة):');
