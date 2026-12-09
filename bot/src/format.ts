@@ -135,8 +135,16 @@ function prepBlockLines(
   mentions: string[],
 ): string[] {
   const when = whenWord(mode, targetDate, todayDate);
-  const label = `${prepCountLabel(plan.members.length)} تحضير حالة ${plan.taskTitle} ${when}:`;
-  const lines = [`📋 *${label}*`];
+  const count = prepCountLabel(plan.members.length);
+  // OB/GYN runs one session per day, so the heading names that session alone
+  // instead of the combined "نسا وتوليد — حالة/مناقشة" title.
+  const heading =
+    plan.subjectKey === 'obgyn_case'
+      ? `${count} تحضير حالة نسا`
+      : plan.subjectKey === 'obgyn_discussion'
+        ? `${count} مناقشة ${when === 'بكرة' ? 'بكرا' : when}`
+        : `${count} تحضير حالة ${plan.taskTitle} ${when}`;
+  const lines = [`📋 *${heading}:*`];
   plan.members.forEach((member, index) => {
     const position = `${index + 1}-`;
     if (member.phone) {

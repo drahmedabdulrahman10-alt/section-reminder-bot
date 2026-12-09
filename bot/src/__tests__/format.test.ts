@@ -141,6 +141,33 @@ describe('message shape', () => {
     });
     expect(three.text).toContain('📋 *اللي عليهم تحضير حالة الأطفال بكرة:*');
   });
+
+  it('names only the OB/GYN session in the prep heading', () => {
+    const three = [
+      { id: 'm1', name: 'أحمد', phone: null },
+      { id: 'm2', name: 'محمود', phone: null },
+      { id: 'm3', name: 'سارة', phone: null },
+    ];
+    const base = {
+      mode: 'evening' as const,
+      targetDate: '2027-07-19',
+      todayDate: '2027-07-18',
+      tasks: [task('t1')],
+      exams: [],
+      settings: SETTINGS,
+    };
+    const caseMsg = buildMessage({
+      ...base,
+      plans: [{ ...plan('t1', 'نسا وتوليد — حالة', three), subjectKey: 'obgyn_case' }],
+    });
+    expect(caseMsg.text).toContain('📋 *اللي عليهم تحضير حالة نسا:*');
+
+    const discMsg = buildMessage({
+      ...base,
+      plans: [{ ...plan('t1', 'نسا وتوليد — مناقشة', three), subjectKey: 'obgyn_discussion' }],
+    });
+    expect(discMsg.text).toContain('📋 *اللي عليهم مناقشة بكرا:*');
+  });
 });
 
 describe('mentions', () => {
