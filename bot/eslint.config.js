@@ -16,4 +16,14 @@ export default tseslint.config(
       'no-console': 'off',
     },
   },
+  {
+    // The workflow gate runs before npm ci, so it is plain JS with Node globals.
+    files: ['**/*.mjs'],
+    languageOptions: {
+      globals: { ...globals.node },
+    },
+    rules: {
+      'no-console': 'off',
+    },
+  },
 );

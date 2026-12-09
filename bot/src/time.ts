@@ -156,6 +156,17 @@ export function isWithinSendWindow(hour: number, sendHour: number, catchupHours:
 }
 
 /**
+ * True when `hour` is the send hour itself or inside the catch-up window after
+ * it. Unlike `isWithinSendWindow` this wraps past midnight, so a 23:00 hour with
+ * a 2 hour catch-up still runs at 00:xx and 01:xx.
+ */
+export function isSendHourWindow(hour: number, sendHour: number, catchupHours: number): boolean {
+  const window = Math.max(0, catchupHours);
+  const distance = (((hour - sendHour) % 24) + 24) % 24;
+  return distance <= window;
+}
+
+/**
  * Normalizes an Egyptian mobile number to the international digits-only form
  * used by WhatsApp mentions: 01012345678 -> 201012345678.
  */

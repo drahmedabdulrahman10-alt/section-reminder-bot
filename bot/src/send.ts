@@ -20,6 +20,7 @@ import {
   createServiceClient,
   datasetWindow,
   decidePending,
+  findPendingForDay,
   getPendingMessage,
   hasSent,
   listApproved,
@@ -49,7 +50,7 @@ import type {
   TaskRow,
 } from './types.js';
 import { DEFAULT_SETTINGS } from './types.js';
-import { addDays, cairoParts, cairoToday, isWithinSendWindow, normalizeTime } from './time.js';
+import { addDays, cairoParts, cairoToday, isSendHourWindow, isWithinSendWindow, normalizeTime } from './time.js';
 import { bareJid, connectWhatsApp, LoggedOutError } from './wa.js';
 
 interface Options {
@@ -113,7 +114,7 @@ export function resolveRunType(
 
   const eveningAllowed =
     settings.evening_enabled &&
-    (force || isWithinSendWindow(hour, settings.evening_send_hour, settings.send_catchup_hours));
+    (force || isSendHourWindow(hour, settings.send_hour_cairo, settings.send_catchup_hours));
   const morningAllowed =
     settings.morning_enabled &&
     (force || isWithinSendWindow(hour, settings.morning_send_hour, settings.send_catchup_hours));
@@ -123,7 +124,7 @@ export function resolveRunType(
     if (morningAllowed) return { runType: 'morning', reason: 'morning window' };
     return {
       runType: null,
-      reason: `الساعة ${hour} بتوقيت القاهرة مش وقت إرسال (المسائي ${settings.evening_send_hour}، الصباحي ${settings.morning_send_hour}) — خروج.`,
+      reason: `الساعة ${hour} بتوقيت القاهرة مش ميعاد تجهيز الرسالة (اليومي ${settings.send_hour_cairo}، الصباحي ${settings.morning_send_hour}) — خروج.`,
     };
   }
 
@@ -132,7 +133,7 @@ export function resolveRunType(
     if (!eveningAllowed) {
       return {
         runType: null,
-        reason: `الساعة ${hour} بره نافذة الإرسال المسائي (${settings.evening_send_hour} +${settings.send_catchup_hours}س). استخدم --force للتجربة.`,
+        reason: `الساعة ${hour} بره نافذة التجهيز اليومي (${settings.send_hour_cairo} +${settings.send_catchup_hours}س). استخدم --force للتجربة.`,
       };
     }
     return { runType: 'evening', reason: 'evening window' };
@@ -280,6 +281,18 @@ async function runWithSupabase(options: Options): Promise<number> {
   if (runType !== 'manual' && (await hasSent(client, runType, targetDate))) {
     console.log(`✅ في تذكير ${runType} اتبعت خلاص لـ ${targetDate} — مش هبعت تاني.`);
     return 0;
+  }
+
+  // One decision per run type and day: a draft that was rejected or already
+  // sent is not composed again when a later tick falls inside the window.
+  if (runType !== 'manual') {
+    const decided = await findPendingForDay(client, runType, targetDate);
+    if (decided) {
+      console.log(
+        `📄 فيه قرار متسجل على رسالة ${runType} لـ ${targetDate} (${decided.status}) — مش هجهز نسخة تانية.`,
+      );
+      return 0;
+    }
   }
 
   const window = datasetWindow(targetDate);

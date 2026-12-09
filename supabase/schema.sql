@@ -177,6 +177,10 @@ create table if not exists public.settings (
   -- unless the current Cairo hour matches one of these, so DST needs no edit.
   evening_send_hour smallint not null default 21 check (evening_send_hour between 0 and 23),
   morning_send_hour smallint not null default 6 check (morning_send_hour between 0 and 23),
+  -- The daily hour the scheduled run composes the draft at, Cairo wall clock.
+  -- Configurable from the dashboard; the workflow fires hourly at :07 and
+  -- exits unless the current Cairo hour is inside this hour + the catch-up.
+  send_hour_cairo smallint not null default 14 check (send_hour_cairo between 0 and 23),
   send_catchup_hours smallint not null default 2 check (send_catchup_hours between 0 and 12),
   header_text text not null default 'السلام عليكم ورحمة الله وبركاته 👋',
   footer_text text not null default 'اللي عليه تحضير حالة يرد بـ 👍',
@@ -187,6 +191,16 @@ create table if not exists public.settings (
 );
 
 insert into public.settings (id) values (1) on conflict (id) do nothing;
+
+-- Existing databases: the daily hour is now editable from the dashboard, so add
+-- the column to a table that is already there without touching its row.
+alter table public.settings add column if not exists send_hour_cairo smallint not null default 14;
+do $$
+begin
+  alter table public.settings add constraint settings_send_hour_cairo_check
+    check (send_hour_cairo between 0 and 23);
+exception when duplicate_object then null;
+end $$;
 
 -- ── send log ────────────────────────────────────────────────────────────────
 create table if not exists public.send_log (

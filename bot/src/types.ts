@@ -99,6 +99,12 @@ export interface SettingsRow {
   evening_send_hour: number;
   /** Cairo wall-clock hour (0-23) at which the morning reminder goes out. */
   morning_send_hour: number;
+  /**
+   * Cairo wall-clock hour (0-23) the scheduled run composes the daily draft at.
+   * Set from the dashboard. With the approval gate this gates composing the
+   * draft, never the group send.
+   */
+  send_hour_cairo: number;
   /** How many hours after the send hour a late cron fire is still allowed. */
   send_catchup_hours: number;
   header_text: string;
@@ -159,6 +165,7 @@ export const DEFAULT_SETTINGS: SettingsRow = {
   morning_enabled: false,
   evening_send_hour: 21,
   morning_send_hour: 6,
+  send_hour_cairo: 14,
   send_catchup_hours: 2,
   header_text: 'السلام عليكم ورحمة الله وبركاته 👋',
   footer_text: 'اللي عليه تحضير حالة يرد بـ 👍',

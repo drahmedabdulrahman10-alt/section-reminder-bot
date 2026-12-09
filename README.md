@@ -82,7 +82,7 @@ The dashboard imports `bot/src/format.ts`, `rotation.ts`, `countdown.ts`, `time.
 | --- | --- |
 | `npm run pair` | Pair the WhatsApp number. `--phone=2010...` for a pairing code, `--qr` for a QR, `--reset` to wipe the stored session first. |
 | `npm run groups` | List groups with their JIDs. |
-| `npm run send -- --mode=auto` | What the hourly cron runs: exits unless the current Cairo hour is a configured send hour. |
+| `npm run send -- --mode=auto` | What the hourly cron runs: exits unless the current Cairo hour is inside the daily draft window (`send_hour_cairo` plus the catch-up). |
 | `npm run send -- --mode=evening` | Tomorrow's reminder (default 21:00 Cairo). |
 | `npm run send -- --mode=morning` | Today's reminder (default 06:00 Cairo). |
 | `npm run send -- --mode=manual --date=YYYY-MM-DD` | Rehearsal or resend for one date. |
@@ -94,7 +94,9 @@ The dashboard imports `bot/src/format.ts`, `rotation.ts`, `countdown.ts`, `time.
 
 ## How the schedule runs
 
-GitHub Actions fires `reminder.yml` every hour. `send.ts --mode=auto` compares the current **Africa/Cairo** hour with `settings.evening_send_hour` (21) and `settings.morning_send_hour` (6), plus `send_catchup_hours` (2) for a late cron fire, and exits when it does not match. No fixed UTC expression, so the Egypt DST switch does not shift the reminder. A partial unique index on `send_log (run_type, target_date) where status = 'sent'` stops a double send if two runs overlap.
+GitHub Actions fires `reminder.yml` every hour at **:07**. A gate step (`bot/scripts/gate.mjs`) runs before `npm ci`: one REST read of the settings row, and if the daily draft is switched off or the Cairo hour is outside the window it stops the job in a couple of seconds. That keeps a month of hourly ticks inside the free Actions minutes.
+
+`send.ts --mode=auto` repeats the check in code: the current **Africa/Cairo** hour must fall in `settings.send_hour_cairo` (default 14, editable from the dashboard) plus `send_catchup_hours` (2) for a late fire. No fixed UTC expression, so the Egypt DST switch does not shift the time. With the approval gate this hour gates **composing the draft**, never the group send. A partial unique index on `send_log (run_type, target_date) where status = 'sent'` stops a double send if two runs overlap.
 
 ## Approval before sending
 

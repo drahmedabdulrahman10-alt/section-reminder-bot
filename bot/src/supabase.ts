@@ -234,6 +234,27 @@ export async function savePendingMessage(
   return { created: true, id: (data as { id: string }).id };
 }
 
+/**
+ * The row that already decides this run type for this day, if any. A rejected or
+ * sent row counts: the day is settled and must not be composed again.
+ */
+export async function findPendingForDay(
+  client: SupabaseClient,
+  runType: string,
+  targetDate: string,
+): Promise<{ id: string; status: string } | null> {
+  const { data, error } = await client
+    .from('pending_messages')
+    .select('id, status')
+    .eq('run_type', runType)
+    .eq('target_date', targetDate)
+    .in('status', ['pending', 'approved', 'sent', 'rejected'])
+    .limit(1);
+  if (error) throw new Error(`فشل قراءة حالة رسائل الموافقة: ${error.message}`);
+  const rows = (data ?? []) as { id: string; status: string }[];
+  return rows[0] ?? null;
+}
+
 export async function listPendingMessages(client: SupabaseClient): Promise<PendingMessageRow[]> {
   const { data, error } = await client
     .from('pending_messages')

@@ -1,16 +1,17 @@
 name: WhatsApp section reminder
 
 # Two triggers:
-#   * an HOURLY cron. The workflow itself decides nothing: send.ts exits
-#     immediately unless the current Africa/Cairo hour equals the send hour in
-#     Settings (plus a short catch-up window). That is why Egypt's DST switch
-#     needs no edit here, unlike a fixed UTC cron such as "7 19 * * *".
+#   * an HOURLY cron at minute 07. A cheap gate (bot/scripts/gate.mjs) runs
+#     before npm ci: one REST read of the settings row, and the job stops unless
+#     the current Africa/Cairo hour is the daily draft hour in Settings (plus the
+#     catch-up window). send.ts repeats the check in code, which is why Egypt's
+#     DST switch needs no edit here, unlike a fixed UTC cron like "7 19 * * *".
 #   * a weekly heartbeat that makes a trivial commit, because GitHub disables
 #     scheduled workflows after 60 days of repository inactivity and this bot
 #     writes to Supabase, never to the repo.
 on:
   schedule:
-    - cron: '0 * * * *'
+    - cron: '7 * * * *'
     - cron: '0 3 * * 0'
   workflow_dispatch:
     inputs:
@@ -36,7 +37,7 @@ concurrency:
 
 jobs:
   send:
-    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '0 * * * *'
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '7 * * * *'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     defaults:
@@ -45,15 +46,28 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Cheap gate: one REST read, no npm install, when this hour is not the
+      # Cairo send hour. That keeps the monthly Actions minutes down.
+      - name: Is this the Cairo send hour?
+        id: gate
+        if: github.event_name == 'schedule'
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: node scripts/gate.mjs
+
       - uses: actions/setup-node@v4
+        if: github.event_name != 'schedule' || steps.gate.outputs.run == 'true'
         with:
           node-version: '22'
           cache: npm
           cache-dependency-path: bot/package-lock.json
 
       - run: npm ci
+        if: github.event_name != 'schedule' || steps.gate.outputs.run == 'true'
 
       - name: Send reminder
+        if: github.event_name != 'schedule' || steps.gate.outputs.run == 'true'
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SERVICE_ROLE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}

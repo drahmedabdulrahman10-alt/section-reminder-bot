@@ -7,6 +7,7 @@ import {
   cairoToday,
   daysBetween,
   formatArabicDate,
+  isSendHourWindow,
   isWithinSendWindow,
   normalizeEgyptPhone,
   normalizeTime,
@@ -97,5 +98,28 @@ describe('Africa/Cairo wall clock', () => {
     expect(normalizeEgyptPhone('1012345678')).toBe('201012345678');
     expect(normalizeEgyptPhone('')).toBeNull();
     expect(normalizeEgyptPhone(null)).toBeNull();
+  });
+});
+
+describe('isSendHourWindow', () => {
+  it('accepts the send hour itself and the catch-up after it', () => {
+    expect(isSendHourWindow(14, 14, 2)).toBe(true);
+    expect(isSendHourWindow(15, 14, 2)).toBe(true);
+    expect(isSendHourWindow(16, 14, 2)).toBe(true);
+  });
+
+  it('rejects anything before the send hour or past the catch-up', () => {
+    expect(isSendHourWindow(13, 14, 2)).toBe(false);
+    expect(isSendHourWindow(17, 14, 2)).toBe(false);
+    expect(isSendHourWindow(14, 14, 0)).toBe(true);
+    expect(isSendHourWindow(15, 14, 0)).toBe(false);
+  });
+
+  it('wraps past midnight', () => {
+    expect(isSendHourWindow(23, 23, 2)).toBe(true);
+    expect(isSendHourWindow(0, 23, 2)).toBe(true);
+    expect(isSendHourWindow(1, 23, 2)).toBe(true);
+    expect(isSendHourWindow(2, 23, 2)).toBe(false);
+    expect(isSendHourWindow(22, 23, 2)).toBe(false);
   });
 });

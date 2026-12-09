@@ -1,12 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { SettingsRow } from '@engine/types';
 import { MessagePreview } from '../components/MessagePreview';
-import { Badge, Button, Card, Empty, ErrorNote, Field, Input, Textarea, Toggle } from '../components/ui';
+import { Badge, Button, Card, Empty, ErrorNote, Field, Input, Select, Textarea, Toggle } from '../components/ui';
 import { useAuth } from '../lib/auth';
 import { useData } from '../lib/data';
 import { addDays, cairoToday, formatArabicDate } from '../lib/dates';
 import { buildDayMessage, weekUrl } from '../lib/message';
 import { supabase, triggerSendUrl } from '../lib/supabase';
+
+const HOUR_OPTIONS = Array.from({ length: 24 }, (_, hour) => hour);
+
+/** 0 -> "12:00 ص", 14 -> "2:00 م" */
+function arabicHourLabel(hour: number): string {
+  const suffix = hour < 12 ? 'ص' : 'م';
+  const twelve = hour % 12 === 0 ? 12 : hour % 12;
+  return `${twelve}:00 ${suffix}`;
+}
 
 function formatStamp(iso: string): string {
   const date = new Date(iso);
@@ -48,6 +57,7 @@ export function SettingsPage() {
           evening_enabled: form.evening_enabled,
           morning_enabled: form.morning_enabled,
           evening_send_hour: Number(form.evening_send_hour),
+          send_hour_cairo: Number(form.send_hour_cairo),
           morning_send_hour: Number(form.morning_send_hour),
           send_catchup_hours: Number(form.send_catchup_hours),
           header_text: form.header_text,
@@ -150,16 +160,22 @@ export function SettingsPage() {
 
       <Card title="مواعيد الإرسال" subtitle="كل التوقيتات بتوقيت القاهرة (Africa/Cairo)">
         <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="ساعة التذكير المسائي" hint="21 = 9 بالليل">
-            <Input
-              type="number"
-              min={0}
-              max={23}
-              value={form.evening_send_hour}
-              onChange={(event) => patch({ evening_send_hour: Number(event.target.value) })}
-            />
+          <Field
+            label="ميعاد الإرسال اليومي بتوقيت القاهرة"
+            hint="البوت بيجهّز الرسالة في الساعة دي ويستنى موافقتك"
+          >
+            <Select
+              value={String(form.send_hour_cairo)}
+              onChange={(event) => patch({ send_hour_cairo: Number(event.target.value) })}
+            >
+              {HOUR_OPTIONS.map((hour) => (
+                <option key={hour} value={hour}>
+                  {arabicHourLabel(hour)}
+                </option>
+              ))}
+            </Select>
           </Field>
-          <Field label="ساعة التذكير الصباحي" hint="6 = 6 الصبح">
+          <Field label="ساعة التذكير الصباحي (لو مفعّل)" hint="6 = 6 الصبح">
             <Input
               type="number"
               min={0}
@@ -169,16 +185,17 @@ export function SettingsPage() {
             />
           </Field>
         </div>
-        <p className="mt-2 text-xs leading-6 text-slate-500 dark:text-slate-400">
-          الـ workflow بيشتغل كل ساعة، والبوت بيخرج فورًا لو ساعة القاهرة مش مساوية للساعة اللي هنا. عشان كده
-          التوقيت الصيفي مش محتاج أي تعديل.
+        <p className="mt-2 rounded-xl bg-amber-50 p-3 text-xs leading-6 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+          البوت بيشتغل أوتوماتيك في الساعة المختارة بتوقيت القاهرة (صيفي وشتوي تلقائياً)، وبيجهّز الرسالة
+          في حدود الدقيقة 07 من الساعة دي. الإرسال للجروب مش بيحصل في الوقت ده: الرسالة بتستنى موافقتك في
+          تاب «الموافقات»، ومش بتوصل الجروب غير لما تدوس «اعتماد».
         </p>
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
           <Toggle
             checked={form.evening_enabled}
             onChange={(next) => patch({ evening_enabled: next })}
             label="تذكير المساء شغال"
-            hint={`بكرة الساعة ${form.evening_send_hour}:00`}
+            hint={`بكرة الساعة ${arabicHourLabel(form.send_hour_cairo)}`}
           />
           <Toggle
             checked={form.morning_enabled}
