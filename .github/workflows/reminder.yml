@@ -27,6 +27,10 @@ on:
         description: 'Print the message without sending it'
         type: boolean
         default: false
+      force:
+        description: 'Compose even outside the send-hour window (handy when the hourly trigger missed)'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -76,11 +80,13 @@ jobs:
           INPUT_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.mode || 'auto' }}
           INPUT_DATE: ${{ inputs.date }}
           INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_FORCE: ${{ inputs.force }}
         run: |
           set -euo pipefail
           args=(--mode="$INPUT_MODE")
           if [ -n "${INPUT_DATE:-}" ]; then args+=(--date="$INPUT_DATE"); fi
           if [ "${INPUT_DRY_RUN:-}" = "true" ]; then args+=(--dry-run); fi
+          if [ "${INPUT_FORCE:-}" = "true" ]; then args+=(--force); fi
           echo "running: tsx src/send.ts ${args[*]}"
           npx tsx src/send.ts "${args[@]}"
 
