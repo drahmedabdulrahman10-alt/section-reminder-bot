@@ -16,10 +16,10 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'Which run to do'
+        description: 'Which run to do (auto = the same decision the hourly cron makes)'
         type: choice
-        options: [manual, evening, morning]
-        default: manual
+        options: [auto, manual, evening, morning]
+        default: auto
       date:
         description: 'Optional YYYY-MM-DD (defaults to the mode date)'
         required: false
