@@ -48,6 +48,35 @@ export function Approvals() {
     void load();
   }, [load]);
 
+  // The approve click dispatches the send itself, so wait for the outcome and say
+  // plainly whether the message reached the group or why it did not.
+  const waitForOutcome = async (id: string): Promise<void> => {
+    for (let attempt = 0; attempt < 24; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 5000));
+      const { data, error: pollError } = await supabase
+        .from('pending_messages')
+        .select('status, send_error')
+        .eq('id', id)
+        .maybeSingle();
+      if (pollError) continue;
+      const row = data as { status?: string; send_error?: string | null } | null;
+      if (row?.status === 'sent') {
+        setNotice('اتبعتت للجروب ✅');
+        await load();
+        return;
+      }
+      if (row?.status === 'failed') {
+        setError(`الإرسال فشل: ${row.send_error ?? 'خطأ غير معروف'}`);
+        await load();
+        return;
+      }
+    }
+    setNotice(
+      'الاعتماد اتسجل، لكن لسه مفيش نتيجة إرسال. دوس «تحديث» بعد شوية، أو «شغّل الإرسال دلوقتي».',
+    );
+    await load();
+  };
+
   const decide = async (row: PendingMessageRow, action: 'approve' | 'reject'): Promise<void> => {
     if (action === 'approve') {
       const ok = window.confirm(
@@ -71,12 +100,14 @@ export function Approvals() {
     if (updateError) {
       setError(updateError.message);
     } else {
-      setNotice(
-        action === 'approve'
-          ? 'اتسجلت موافقتك. الرسالة هتتبعت في أول تشغيل للـworkflow، أو دوس «شغّل الإرسال دلوقتي».'
-          : 'اتسجل رفض الرسالة. مش هتتبعت.',
-      );
-      await load();
+      if (action === 'approve') {
+        setNotice('اتسجلت موافقتك. جاري الإرسال للجروب…');
+        await load();
+        void waitForOutcome(row.id);
+      } else {
+        setNotice('اتسجل رفض الرسالة. مش هتتبعت.');
+        await load();
+      }
     }
     setBusy(null);
   };
@@ -157,9 +188,8 @@ export function Approvals() {
         subtitle="مفيش رسالة بتوصل الجروب غير لما تعتمدها من هنا بنفسك"
       >
         <p className="rounded-xl bg-amber-50 p-3 text-sm leading-7 text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-          البوت بيجهّز الرسالة ويوقف. الاعتماد بيسجل موافقتك على الرسالة دي بالظبط، والإرسال نفسه
-          بيحصل في أول تشغيل للـworkflow بعد كده (كل ساعة)، أو فورًا لما تدوس «شغّل الإرسال دلوقتي»
-          وتختار Run workflow. الرفض بيلغيها خلاص.
+          البوت بيجهّز الرسالة ويوقف. أول ما تدوس «اعتماد» الرسالة بتتبعت للجروب فورًا، والصفحة دي
+          بتقولك اتبعتت ولا فشلت وليه. الرفض بيلغيها خلاص.
         </p>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <Button variant="subtle" size="sm" onClick={() => void load()} disabled={loading}>
