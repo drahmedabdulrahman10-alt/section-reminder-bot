@@ -234,8 +234,19 @@ async function sendToGroup(
   const session = await connectWhatsApp(client);
   try {
     const meta = await session.sock.groupMetadata(groupJid);
-    const me = bareJid(session.sock.user?.id);
-    const isMember = (meta.participants ?? []).some((participant) => bareJid(participant.id) === me);
+    // Groups that moved to LID addressing list participants by LID, not by phone
+    // JID, so match the bot against both its own JID and its LID.
+    const selfIds = new Set(
+      [session.sock.user?.id, (session.sock.user as { lid?: string } | undefined)?.lid]
+        .map((jid) => bareJid(jid))
+        .filter((jid) => jid.length > 0),
+    );
+    const isMember = (meta.participants ?? []).some((participant) => {
+      const p = participant as unknown as { id?: string; phoneNumber?: string; lid?: string };
+      return [p.id, p.phoneNumber, p.lid]
+        .map((jid) => bareJid(jid))
+        .some((jid) => jid.length > 0 && selfIds.has(jid));
+    });
     if (!isMember) {
       throw new Error('رقم البوت مش عضو في الجروب ده. ضيفه الأول وبعدين جرّب تاني.');
     }
