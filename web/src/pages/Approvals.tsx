@@ -7,7 +7,7 @@ import { formatArabicDate } from '../lib/dates';
 import { supabase } from '../lib/supabase';
 
 const RUN_LABEL: Record<PendingMessageRow['run_type'], string> = {
-  evening: 'تذكير مسائي',
+  evening: 'مسودة بكرة',
   morning: 'تذكير صباحي',
   manual: 'إرسال يدوي',
 };
