@@ -12,7 +12,7 @@ import type {
   SettingsRow,
   TaskRow,
 } from './types.js';
-import { formatArabicDate, normalizeTime, timeToMinutes } from './time.js';
+import { formatArabicDate, normalizeEgyptPhone, normalizeTime, timeToMinutes } from './time.js';
 import { sortTasksForDisplay } from './tasks.js';
 import { upcomingExams } from './countdown.js';
 
@@ -147,7 +147,9 @@ function prepBlockLines(
   plan.members.forEach((member, index) => {
     const position = `${index + 1}-`;
     if (member.phone) {
-      const digits = member.phone.replace(/[^\d]/g, '');
+      // Legacy rows may hold a local 01... number; the mention id must be the
+      // international digits or WhatsApp pings nobody.
+      const digits = normalizeEgyptPhone(member.phone) ?? member.phone.replace(/[^\d]/g, '');
       lines.push(`${position} @${digits} (${member.name})`);
       mentions.push(`${digits}@s.whatsapp.net`);
     } else {
