@@ -15,7 +15,8 @@ interface ParsedLine {
 
 /** Splits "name<sep>number" where sep is a tab, comma, dash or a run of spaces. */
 function splitLine(line: string): { name: string; number: string } | null {
-  const trimmed = line.trim();
+  // Strips a leading "1)" or "1." so a copied numbered list still matches names.
+  const trimmed = line.trim().replace(/^\s*\d+\s*[).\-–—]\s*/, '');
   if (!trimmed) return null;
   const byTab = trimmed.split('\t');
   if (byTab.length >= 2) return { name: byTab[0].trim(), number: byTab.slice(1).join(' ').trim() };

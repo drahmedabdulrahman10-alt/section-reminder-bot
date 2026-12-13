@@ -6,10 +6,17 @@
  * A local 01... number silently produces a mention that pings nobody.
  */
 
+/** Arabic-Indic and Persian digits typed on an Arabic keyboard. */
+export function toLatinDigits(value: string): string {
+  return value
+    .replace(/[\u0660-\u0669]/g, (digit) => String(digit.charCodeAt(0) - 0x0660))
+    .replace(/[\u06f0-\u06f9]/g, (digit) => String(digit.charCodeAt(0) - 0x06f0));
+}
+
 export type PhoneResult = { ok: true; value: string } | { ok: false; reason: string };
 
 export function normalizeEgyptMobile(raw: string | null | undefined): PhoneResult {
-  const input = (raw ?? '').trim();
+  const input = toLatinDigits((raw ?? '').trim());
   if (!input) return { ok: false, reason: 'مفيش رقم' };
   let digits = input.replace(/[^\d+]/g, '').replace(/^\+/, '');
   if (digits.startsWith('00')) digits = digits.slice(2);
