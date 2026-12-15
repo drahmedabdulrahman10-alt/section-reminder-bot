@@ -4,11 +4,13 @@
  * public views in check.
  */
 
+import { readFileSync } from 'node:fs';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type {
   CommitItem,
   DayOverrideRow,
   ExamRow,
+  MedicineRotationTable,
   MemberRow,
   RotationAssignmentRow,
   RotationDataset,
@@ -83,6 +85,17 @@ export async function loadExams(client: SupabaseClient): Promise<ExamRow[]> {
   return (data ?? []) as ExamRow[];
 }
 
+/** The week-by-week medicine sheet shipped with the code. */
+export function loadMedicineRotation(): MedicineRotationTable | undefined {
+  try {
+    const file = new URL('../data/medicine_rotation.json', import.meta.url);
+    const raw = readFileSync(file, 'utf8');
+    return JSON.parse(raw) as MedicineRotationTable;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function loadDataset(
   client: SupabaseClient,
   fromDate: string,
@@ -119,6 +132,7 @@ export async function loadDataset(
     rotationMembers: (rotationMembers.data ?? []) as RotationMemberRow[],
     assignments: (assignments.data ?? []) as RotationAssignmentRow[],
     dayOverrides: (dayOverrides.data ?? []) as DayOverrideRow[],
+    medicineRotation: loadMedicineRotation(),
   };
 }
 
@@ -178,6 +192,18 @@ export async function commitRotations(
     p_items: items,
   });
   if (error) throw new Error(`فشل تثبيت الدور: ${error.message}`);
+
+  // The sheet named this week, so the pointer must land exactly on its next
+  // position even if a previous week was never sent. The RPC advanced by the
+  // number of students; this corrects it to the sheet's value.
+  for (const item of items) {
+    if (item.next_index == null) continue;
+    const { error: indexError } = await client
+      .from('rotations')
+      .update({ next_index: item.next_index })
+      .eq('id', item.rotation_id);
+    if (indexError) throw new Error(`فشل ضبط مؤشر الدور: ${indexError.message}`);
+  }
 }
 
 export function datasetWindow(date: string): { from: string; to: string } {

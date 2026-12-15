@@ -24,6 +24,9 @@ const CLOCK_EMOJI = ['🕛', '🕐', '🕑', '🕒', '🕓', '🕔', '🕕', '�
 const CLINICAL_CATEGORIES = ['clinical_round', 'practical'];
 const EXTRA_CATEGORIES = ['assignment', 'bring_item', 'other', 'exam'];
 
+export const MEDICINE_ALERT_HEADER =
+  '🏥 *تذكير نزول المستشفى بكرة الثلاثاء لتحضير شيت الباطنة (لمناقشة الأربعاء):*';
+
 export interface FormatInput {
   mode: SendRunType;
   /** Cairo date the message is about (YYYY-MM-DD). */
@@ -34,6 +37,8 @@ export interface FormatInput {
   plans: PlannedAssignment[];
   exams: ExamRow[];
   settings: SettingsRow;
+  /** Preview rows for tomorrow's medicine round: names only, nothing committed. */
+  alerts?: PlannedAssignment[];
 }
 
 export interface FormatResult {
@@ -145,17 +150,44 @@ function prepBlockLines(
         : `${count} تحضير حالة ${plan.taskTitle} ${when}`;
   const lines = [`📋 *${heading}:*`];
   plan.members.forEach((member, index) => {
-    const position = `${index + 1}-`;
-    if (member.phone) {
-      // Legacy rows may hold a local 01... number; the mention id must be the
-      // international digits or WhatsApp pings nobody.
-      const digits = normalizeEgyptPhone(member.phone) ?? member.phone.replace(/[^\d]/g, '');
-      lines.push(`${position} @${digits} (${member.name})`);
-      mentions.push(`${digits}@s.whatsapp.net`);
-    } else {
-      lines.push(`${position} ${member.name}`);
-    }
+    lines.push(memberLine(member, index, mentions));
   });
+  return lines;
+}
+
+function memberLine(member: { name: string; phone: string | null }, index: number, mentions: string[]): string {
+  const position = `${index + 1}-`;
+  if (!member.phone) return `${position} ${member.name}`;
+  const digits = normalizeEgyptPhone(member.phone) ?? member.phone.replace(/[^\d]/g, '');
+  mentions.push(`${digits}@s.whatsapp.net`);
+  return `${position} @${digits} (${member.name})`;
+}
+
+/** One task served by several parallel queues, e.g. مجموعة (A) أ and ب. */
+function groupedPrepLines(
+  plans: PlannedAssignment[],
+  when: string,
+  mentions: string[],
+): string[] {
+  const total = plans.reduce((count, plan) => count + plan.members.length, 0);
+  const lines = [`📋 *${prepCountLabel(total)} تحضير حالة ${plans[0].taskTitle} ${when}:*`];
+  for (const plan of plans) {
+    lines.push(`*${plan.groupLabel ?? plan.rotationName}:*`);
+    plan.members.forEach((member, index) => {
+      lines.push(memberLine(member, index, mentions));
+    });
+  }
+  return lines;
+}
+
+function alertLines(alerts: PlannedAssignment[], mentions: string[]): string[] {
+  const lines = [MEDICINE_ALERT_HEADER];
+  for (const alert of alerts) {
+    lines.push(`*${alert.groupLabel ?? alert.rotationName}:*`);
+    alert.members.forEach((member, index) => {
+      lines.push(memberLine(member, index, mentions));
+    });
+  }
   return lines;
 }
 
@@ -204,10 +236,27 @@ export function buildMessage(input: FormatInput): FormatResult {
 
   const orderedPlans = plans.filter((plan) => plan.members.length > 0);
   if (orderedPlans.length > 0) {
-    lines.push('');
+    const when = whenWord(mode, targetDate, todayDate);
+    const byTask = new Map<string, PlannedAssignment[]>();
     for (const plan of orderedPlans) {
-      lines.push(...prepBlockLines(plan, mode, targetDate, todayDate, mentions));
+      const bucket = byTask.get(plan.taskId);
+      if (bucket) bucket.push(plan);
+      else byTask.set(plan.taskId, [plan]);
     }
+    lines.push('');
+    for (const taskPlans of byTask.values()) {
+      if (taskPlans.length === 1) {
+        lines.push(...prepBlockLines(taskPlans[0], mode, targetDate, todayDate, mentions));
+      } else {
+        lines.push(...groupedPrepLines(taskPlans, when, mentions));
+      }
+    }
+  }
+
+  const alerts = (input.alerts ?? []).filter((alert) => alert.members.length > 0);
+  if (alerts.length > 0) {
+    lines.push('');
+    lines.push(...alertLines(alerts, mentions));
   }
 
   lines.push('', SEPARATOR);

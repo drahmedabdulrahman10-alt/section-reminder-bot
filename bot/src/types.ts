@@ -114,6 +114,29 @@ export interface SettingsRow {
   public_view_enabled: boolean;
 }
 
+export interface MedicineWeekGroup {
+  positions: number[];
+  names: string[];
+}
+
+/** One Wednesday of the medicine sheet, with its four fixed students. */
+export interface MedicineWeek {
+  week: number;
+  prep_date: string;
+  discussion_date: string;
+  medicine_a_alef: MedicineWeekGroup;
+  medicine_a_baa: MedicineWeekGroup;
+}
+
+/**
+ * The week-by-week medicine assignment sheet. When it names students for a
+ * date, the sheet wins over the rotating pointer for that week.
+ */
+export interface MedicineRotationTable {
+  groups: Record<string, { label: string; queue: string[] }>;
+  weeks: MedicineWeek[];
+}
+
 /** Everything the pure rotation engine needs, loaded once per run. */
 export interface RotationDataset {
   members: MemberRow[];
@@ -121,6 +144,7 @@ export interface RotationDataset {
   rotationMembers: RotationMemberRow[];
   assignments: RotationAssignmentRow[];
   dayOverrides: DayOverrideRow[];
+  medicineRotation?: MedicineRotationTable;
 }
 
 export interface PlannedMember {
@@ -139,9 +163,21 @@ export interface PlannedAssignment {
   members: PlannedMember[];
   status: AssignmentStatus;
   /** `existing` rows came from rotation_assignments and are never re-planned. */
-  source: 'existing' | 'preview';
+  source: 'existing' | 'preview' | 'sheet';
   /** Index in the rotation queue the first pick started at (for debugging). */
   startIndex: number;
+  /**
+   * Short label of the parallel group this pick belongs to, taken from the
+   * rotation name after its dash, e.g. "مجموعة (A) أ". Null for single queues.
+   */
+  groupLabel: string | null;
+  /**
+   * An alert row: it repeats a pick that a later message will own, so it must
+   * never be committed to the rotation pointer.
+   */
+  previewOnly: boolean;
+  /** Pointer value the sheet implies after this week, when the sheet named it. */
+  explicitIndex: number | null;
 }
 
 export interface PlanDay {
@@ -155,6 +191,8 @@ export interface CommitItem {
   task_id: string;
   rotation_id: string;
   member_ids: string[];
+  /** Set when the sheet named this week: the pointer must land exactly here. */
+  next_index?: number;
 }
 
 export const DEFAULT_SETTINGS: SettingsRow = {

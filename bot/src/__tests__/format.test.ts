@@ -36,6 +36,9 @@ function plan(taskId: string, title: string, members: { id: string; name: string
     status: 'scheduled',
     source: 'preview',
     startIndex: 0,
+    groupLabel: null,
+    previewOnly: false,
+    explicitIndex: null,
   };
 }
 

@@ -13,6 +13,7 @@
  */
 
 import 'dotenv/config';
+import { planAlerts } from './rotation.js';
 import { readFile } from 'node:fs/promises';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
@@ -40,6 +41,7 @@ import { commitPayload, planDate } from './rotation.js';
 import type {
   DayOverrideRow,
   ExamRow,
+  PlannedAssignment,
   RotationDataset,
   RotationAssignmentRow,
   RotationMemberRow,
@@ -166,6 +168,7 @@ function buildBundle(input: {
   todayDate: string;
   tasks: TaskRow[];
   plans: ReturnType<typeof planDate>;
+  alerts: PlannedAssignment[];
   exams: ExamRow[];
   settings: SettingsRow;
   override: DayOverrideRow | undefined;
@@ -186,6 +189,7 @@ function buildBundle(input: {
     plans: input.plans.plans,
     exams: input.exams,
     settings: input.settings,
+    alerts: input.alerts,
   });
   return { ...message, parts: splitMessage(message.text), cancelled: false };
 }
@@ -328,12 +332,17 @@ async function runWithSupabase(options: Options): Promise<number> {
     return 0;
   }
 
+  // The evening message also carries tomorrow's medicine round as an alert:
+  // names only, never committed here.
+  const alerts = runType === 'evening' ? planAlerts(targetDate, tasks, dataset) : [];
+
   const bundle = buildBundle({
     runType,
     targetDate,
     todayDate,
     tasks,
     plans,
+    alerts,
     exams,
     settings,
     override,
@@ -484,12 +493,14 @@ async function runWithFixture(options: Options): Promise<number> {
     .map((task) => ({ ...task, start_time: normalizeTime(task.start_time), end_time: normalizeTime(task.end_time) }));
   const override = dataset.dayOverrides.find((row) => row.override_date === targetDate);
   const plans = planDate(targetDate, fixture.tasks, dataset);
+  const alerts = runType === 'evening' ? planAlerts(targetDate, fixture.tasks, dataset) : [];
 
   const bundle = buildBundle({
     runType,
     targetDate,
     todayDate: referenceDate,
     tasks,
+    alerts,
     plans,
     exams: fixture.exams,
     settings,

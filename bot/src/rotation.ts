@@ -114,7 +114,97 @@ function fromExisting(
     status: assignment.status,
     source: 'existing',
     startIndex: rotation?.next_index ?? 0,
+    groupLabel: rotationGroupLabel(dataset, rotation),
+    previewOnly: false,
+    explicitIndex: null,
   };
+}
+
+/** Arabic-tolerant name key, so a typed or pasted name still matches. */
+export function normalizeArabicName(raw: string): string {
+  return raw
+    .replace(/[\u064B-\u0652\u0640]/g, '')
+    .replace(/[إأآٱ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ئ/g, 'ي')
+    .replace(/ؤ/g, 'و')
+    .replace(/ة/g, 'ه')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Short group label from the sheet, e.g. "مجموعة (A) أ". */
+export function rotationGroupLabel(
+  dataset: RotationDataset,
+  rotation: RotationRow | undefined,
+): string | null {
+  if (!rotation) return null;
+  const fromSheet = rotation.subject_key
+    ? dataset.medicineRotation?.groups[rotation.subject_key]?.label
+    : undefined;
+  if (fromSheet) return fromSheet;
+  // Fallback: the part of the queue name after its dash, e.g. "مجموعة (A) أ".
+  const parts = rotation.name.split(/[—–-]/);
+  const tail = parts.length > 1 ? parts[parts.length - 1].trim() : '';
+  return tail.length > 0 ? tail : null;
+}
+
+/**
+ * Every queue a task draws from. A medicine round feeds the two parallel
+ * medicine queues at once, which is why this returns a list rather than one.
+ * An explicit tasks.rotation_id still wins and returns exactly that queue.
+ */
+export function matchingRotations(dataset: RotationDataset, task: TaskRow): ResolvedQueue[] {
+  const active = dataset.rotations.filter((rotation) => rotation.active);
+  if (task.rotation_id) {
+    const exact = active.find((rotation) => rotation.id === task.rotation_id);
+    if (exact) {
+      const queue = activeQueue(dataset, exact.id);
+      if (queue.length > 0) return [{ rotation: exact, queue }];
+    }
+  }
+  if (!task.subject_key) {
+    const fallback = active.find((rotation) => rotation.subject_key === null);
+    const queue = fallback ? activeQueue(dataset, fallback.id) : [];
+    return fallback && queue.length > 0 ? [{ rotation: fallback, queue }] : [];
+  }
+  const matched = active
+    .filter(
+      (rotation) =>
+        rotation.subject_key === task.subject_key ||
+        (rotation.subject_key?.startsWith(`${task.subject_key}_`) ?? false),
+    )
+    .sort((a, b) => (a.subject_key ?? '').localeCompare(b.subject_key ?? ''));
+  const resolved = matched
+    .map((rotation) => ({ rotation, queue: activeQueue(dataset, rotation.id) }))
+    .filter((entry) => entry.queue.length > 0);
+  if (resolved.length > 0) return resolved;
+  const fallback = active.find((rotation) => rotation.subject_key === null);
+  const queue = fallback ? activeQueue(dataset, fallback.id) : [];
+  return fallback && queue.length > 0 ? [{ rotation: fallback, queue }] : [];
+}
+
+/** The sheet row that governs a discussion date, when the sheet covers it. */
+export function sheetWeekFor(dataset: RotationDataset, date: string) {
+  return dataset.medicineRotation?.weeks.find((week) => week.discussion_date === date) ?? null;
+}
+
+/** Members whose name matches, tolerating a trailing or missing name token. */
+export function membersByNames(dataset: RotationDataset, names: string[]): MemberRow[] {
+  const active = dataset.members.filter((member) => member.active);
+  const picked: MemberRow[] = [];
+  for (const name of names) {
+    const key = normalizeArabicName(name);
+    let match = active.find((member) => normalizeArabicName(member.name) === key);
+    if (!match) {
+      match = active.find((member) => {
+        const candidate = normalizeArabicName(member.name);
+        return candidate.startsWith(`${key} `) || key.startsWith(`${candidate} `);
+      });
+    }
+    if (match) picked.push(match);
+  }
+  return picked;
 }
 
 function planWithCursor(
@@ -125,6 +215,7 @@ function planWithCursor(
 ): PlannedAssignment[] {
   const prepTasks = sortTasksForDisplay(tasks.filter((task) => task.needs_case_prep));
   const plans: PlannedAssignment[] = [];
+  const sheet = sheetWeekFor(dataset, date);
 
   for (const task of prepTasks) {
     const existing = existingAssignment(dataset, task.id, date);
@@ -133,33 +224,93 @@ function planWithCursor(
       continue;
     }
 
-    const resolved = resolveQueue(dataset, task);
-    if (!resolved) continue;
+    const queues = matchingRotations(dataset, task);
+    if (queues.length === 0) continue;
 
-    const startIndex = cursor.get(resolved.rotation.id) ?? resolved.rotation.next_index;
-    const picked = pickMembers(
-      resolved.queue,
-      startIndex,
-      resolved.rotation.students_per_slot,
-    );
-    if (picked.length === 0) continue;
+    for (const { rotation, queue } of queues) {
+      // The sheet is authoritative for the week it covers; the pointer is the
+      // fallback for every other week.
+      const sheetGroup =
+        sheet && rotation.subject_key ? sheet[rotation.subject_key as keyof typeof sheet] : null;
+      const sheetPositions =
+        sheetGroup && typeof sheetGroup === 'object' && 'names' in sheetGroup
+          ? (sheetGroup as { names: string[]; positions: number[] })
+          : null;
 
-    cursor.set(resolved.rotation.id, startIndex + picked.length);
-    plans.push({
-      taskId: task.id,
-      taskTitle: task.title,
-      subjectKey: task.subject_key,
-      rotationId: resolved.rotation.id,
-      rotationName: resolved.rotation.name,
-      memberIds: picked.map((member) => member.id),
-      members: picked.map(toPlannedMember),
-      status: 'scheduled',
-      source: 'preview',
-      startIndex,
-    });
+      if (sheetPositions && sheetPositions.names.length > 0) {
+        const members = membersByNames(dataset, sheetPositions.names);
+        // A partial match means the roster is missing students: skip the group
+        // rather than send a half-right list or advance a pointer on it.
+        if (members.length !== sheetPositions.names.length) {
+          console.warn(
+            `⚠️ شيت الباطنة ${date}: ${members.length}/${sheetPositions.names.length} اسم موجود في الطلاب — المجموعة ${rotation.name} اتخطت.`,
+          );
+          continue;
+        }
+        plans.push({
+          taskId: task.id,
+          taskTitle: task.title,
+          subjectKey: task.subject_key,
+          rotationId: rotation.id,
+          rotationName: rotation.name,
+          memberIds: members.map((member) => member.id),
+          members: members.map(toPlannedMember),
+          status: 'scheduled',
+          source: 'sheet',
+          startIndex: rotation.next_index,
+          groupLabel: rotationGroupLabel(dataset, rotation),
+          previewOnly: false,
+          explicitIndex: sheetPositions.positions[sheetPositions.positions.length - 1] ?? null,
+        });
+        continue;
+      }
+
+      const startIndex = cursor.get(rotation.id) ?? rotation.next_index;
+      const picked = pickMembers(queue, startIndex, rotation.students_per_slot);
+      if (picked.length === 0) continue;
+      cursor.set(rotation.id, startIndex + picked.length);
+      plans.push({
+        taskId: task.id,
+        taskTitle: task.title,
+        subjectKey: task.subject_key,
+        rotationId: rotation.id,
+        rotationName: rotation.name,
+        memberIds: picked.map((member) => member.id),
+        members: picked.map(toPlannedMember),
+        status: 'scheduled',
+        source: 'preview',
+        startIndex,
+        groupLabel: rotationGroupLabel(dataset, rotation),
+        previewOnly: false,
+        explicitIndex: null,
+      });
+    }
   }
 
   return plans;
+}
+
+/**
+ * The evening-before alert: the students who will present tomorrow's medicine
+ * round, repeated so they can go to the hospital prepared. Preview only: this
+ * must never move a pointer, because the next evening's message owns the week.
+ */
+export function planAlerts(
+  date: string,
+  tasks: TaskRow[],
+  dataset: RotationDataset,
+): PlannedAssignment[] {
+  const nextDate = addDays(date, 1);
+  const nextTasks = expandTasksForDate(tasks, nextDate).filter(
+    (task) => task.needs_case_prep && task.subject_key === 'medicine',
+  );
+  if (nextTasks.length === 0) return [];
+  const override = dataset.dayOverrides.find((row) => row.override_date === nextDate);
+  if (override?.is_cancelled) return [];
+  const planned = planWithCursor(nextDate, nextTasks, dataset, new Map<string, number>());
+  return planned
+    .filter((plan) => plan.memberIds.length > 0)
+    .map((plan) => ({ ...plan, previewOnly: true }));
 }
 
 /**
@@ -214,11 +365,17 @@ export function planRange(
 /** Payload for the atomic commit RPC: only rows this run newly planned. */
 export function commitPayload(plans: PlannedAssignment[]): CommitItem[] {
   return plans
-    .filter((plan) => plan.source === 'preview' && plan.memberIds.length > 0)
+    .filter(
+      (plan) =>
+        !plan.previewOnly &&
+        (plan.source === 'preview' || plan.source === 'sheet') &&
+        plan.memberIds.length > 0,
+    )
     .map((plan) => ({
       task_id: plan.taskId,
       rotation_id: plan.rotationId,
       member_ids: plan.memberIds,
+      ...(plan.explicitIndex !== null ? { next_index: plan.explicitIndex } : {}),
     }));
 }
 
