@@ -86,7 +86,7 @@ describe('message shape', () => {
     expect(text).toContain('📅 *جدول بكرة — الجمعة 11 ديسمبر*');
     expect(text).toContain('🩺 *العملي:*');
     expect(text).toContain('🕗 8:00 – 10:00 ص: *الطب النفسي*');
-    expect(text).toContain('🕙 10:00 – 12:00 ص: *التخدير*');
+    expect(text).toContain('🕙 10:00 ص – 12:00 م: *التخدير*');
     expect(text).toContain('🎓 *المحاضرات:*');
     expect(text).toContain('🕛 12:00 – 2:00 م: *الأطفال*');
     expect(text).toContain('📍 مدرج رقم 1 بالمستشفى الجامعي (مدرج العظام)');
@@ -117,7 +117,7 @@ describe('message shape', () => {
       exams: [],
       settings: SETTINGS,
     });
-    expect(text).toContain('🕗 8:00 – 12:00 ص: *الأطفال*');
+    expect(text).toContain('🕗 8:00 ص – 12:00 م: *الأطفال*');
   });
 
   it('uses the singular, dual and plural labels', () => {
@@ -292,7 +292,7 @@ describe('modes and links', () => {
 describe('formatting helpers', () => {
   it('formats time ranges', () => {
     expect(formatTimeRange('08:00', '10:00')).toBe('8:00 – 10:00 ص');
-    expect(formatTimeRange('10:00', '12:00')).toBe('10:00 – 12:00 ص');
+    expect(formatTimeRange('10:00', '12:00')).toBe('10:00 ص – 12:00 م');
     expect(formatTimeRange('12:00', '14:00')).toBe('12:00 – 2:00 م');
     expect(formatTimeRange('11:00', '13:00')).toBe('11:00 ص – 1:00 م');
     expect(formatTimeRange(null, null)).toBe('');

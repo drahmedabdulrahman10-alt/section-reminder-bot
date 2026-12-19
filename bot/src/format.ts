@@ -54,20 +54,19 @@ function pad2(value: number): string {
 /**
  * 24h "08:00" -> "8:00 ص".
  *
- * A range that ends at 12:00 is still a morning slot ("8:00 – 12:00 ص"), so the
- * end of a range gets `ص` at noon while a range that starts at 12:00 is `م`.
+ * Noon is "12:00 م" and midnight is "12:00 ص", whatever the role: a block that
+ * ends at 12:00 has to read as ending at noon, not at midnight.
  */
 export function formatTime12(time: string, role: 'start' | 'end' = 'start'): string {
   const minutes = timeToMinutes(time) ?? 0;
   const hour24 = Math.floor(minutes / 60) % 24;
   const minute = minutes % 60;
-  const isNoonAsEnd = role === 'end' && hour24 === 12;
-  const meridiem = hour24 < 12 || isNoonAsEnd ? 'ص' : 'م';
+  const meridiem = hour24 < 12 ? 'ص' : 'م';
   const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
   return `${hour12}:${pad2(minute)} ${meridiem}`;
 }
 
-/** "8:00 – 12:00 ص" (one label when both ends share it). */
+/** "8:00 ص – 12:00 م" (one label when both ends share it). */
 export function formatTimeRange(start: string | null, end: string | null): string {
   const from = normalizeTime(start);
   const to = normalizeTime(end);
