@@ -169,7 +169,10 @@ function groupedPrepLines(
   mentions: string[],
 ): string[] {
   const total = plans.reduce((count, plan) => count + plan.members.length, 0);
-  const lines = [`📋 *${prepCountLabel(total)} تحضير حالة ${plans[0].taskTitle} ${when}:*`];
+  // A task split into periods keeps its subject in the heading: "الباطنة —
+  // الفترة الثالثة…" still reads as "تحضير حالة الباطنة".
+  const subject = plans[0].taskTitle.split('—')[0].trim() || plans[0].taskTitle;
+  const lines = [`📋 *${prepCountLabel(total)} تحضير حالة ${subject} ${when}:*`];
   for (const plan of plans) {
     lines.push(`*${plan.groupLabel ?? plan.rotationName}:*`);
     plan.members.forEach((member, index) => {
