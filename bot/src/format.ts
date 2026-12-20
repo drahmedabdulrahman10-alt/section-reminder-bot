@@ -258,17 +258,15 @@ export function buildMessage(input: FormatInput): FormatResult {
     lines.push(...alertLines(alerts, mentions));
   }
 
-  lines.push('', SEPARATOR);
-
-  if (settings.show_exam_countdowns) {
-    const countdowns = upcomingExams(input.exams, todayDate);
-    if (countdowns.length > 0) {
-      lines.push('⏳ *العد التنازلي للامتحانات:*');
-      for (const item of countdowns) {
-        lines.push(`• باقي على ${item.exam.title}: *${item.label}*`);
-      }
-      lines.push('');
+  // The closing separator belongs to the countdown block: with the countdown
+  // quiet there is nothing to close, so the message ends after the prep lines.
+  const countdowns = settings.show_exam_countdowns ? upcomingExams(input.exams, todayDate) : [];
+  if (countdowns.length > 0) {
+    lines.push('', SEPARATOR, '⏳ *العد التنازلي للامتحانات:*');
+    for (const item of countdowns) {
+      lines.push(`• باقي على ${item.exam.title}: *${item.label}*`);
     }
+    lines.push('');
   }
 
   const text = lines
