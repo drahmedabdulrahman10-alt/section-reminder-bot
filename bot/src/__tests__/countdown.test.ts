@@ -29,6 +29,14 @@ describe('exam countdown', () => {
     expect(countdownLabel('2026-12-09', '2026-12-10')).toBeNull();
   });
 
+  it('stays quiet until the nearest exam is 50 days away', () => {
+    const far = [exam({ exam_date: '2027-03-14' })];
+    expect(upcomingExams(far, '2026-12-20')).toEqual([]);
+    expect(upcomingExams(far, '2027-01-22')).toEqual([]);
+    const atThreshold = upcomingExams(far, '2027-01-23');
+    expect(atThreshold.map((item) => item.daysLeft)).toEqual([50]);
+  });
+
   it('sorts upcoming exams soonest first and skips hidden ones', () => {
     const rows = [
       exam({ id: 'final', title: 'امتحان الفاينل', exam_date: '2027-01-15', sort_order: 1 }),

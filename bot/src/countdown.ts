@@ -28,9 +28,21 @@ export function countdownLabel(examDate: string, referenceDate: string): string 
   return `${daysLeft} يوم`;
 }
 
+/**
+ * The block stays out of the message until the nearest exam is this close, so a
+ * long runway is not repeated every day. The user asked for the countdown to
+ * return 50 days before the midterm; after the midterm the same rule applies to
+ * the next exam. Nothing has to be switched back on by hand.
+ */
+export const COUNTDOWN_VISIBLE_FROM_DAYS = 50;
+
 /** Reminder-visible exams with their countdown, soonest first. */
-export function upcomingExams(exams: ExamRow[], referenceDate: string): ExamCountdown[] {
-  return exams
+export function upcomingExams(
+  exams: ExamRow[],
+  referenceDate: string,
+  visibleFromDays: number = COUNTDOWN_VISIBLE_FROM_DAYS,
+): ExamCountdown[] {
+  const items = exams
     .filter((exam) => exam.show_in_reminder)
     .map((exam) => {
       const daysLeft = daysBetween(referenceDate, exam.exam_date);
@@ -39,4 +51,7 @@ export function upcomingExams(exams: ExamRow[], referenceDate: string): ExamCoun
     })
     .filter((item): item is ExamCountdown => item !== null)
     .sort((a, b) => a.daysLeft - b.daysLeft || a.exam.sort_order - b.exam.sort_order);
+  const nearest = items[0];
+  if (!nearest) return items;
+  return nearest.daysLeft > visibleFromDays ? [] : items;
 }
