@@ -80,12 +80,13 @@ function toPlannedMember(member: MemberRow): { id: string; name: string; phone: 
   return { id: member.id, name: member.name, phone: member.phone };
 }
 
-function existingAssignment(
+/** Every committed row for a task and date: one per queue when queues run in parallel. */
+function existingAssignments(
   dataset: RotationDataset,
   taskId: string,
   date: string,
-): RotationAssignmentRow | undefined {
-  return dataset.assignments.find(
+): RotationAssignmentRow[] {
+  return dataset.assignments.filter(
     (row) =>
       row.task_id === taskId &&
       row.target_date === date &&
@@ -218,13 +219,25 @@ function planWithCursor(
   const sheet = sheetWeekFor(dataset, date);
 
   for (const task of prepTasks) {
-    const existing = existingAssignment(dataset, task.id, date);
-    if (existing) {
-      plans.push(fromExisting(dataset, task, existing));
-      continue;
+    const queues = matchingRotations(dataset, task);
+
+    // The sheet owns its week: it is read before any stored assignment, so a
+    // parallel round still shows every group even though only one assignment
+    // row can exist per task and date.
+    const sheetCoversTask =
+      Boolean(sheet) &&
+      queues.some(
+        (entry) => entry.rotation.subject_key && sheet?.[entry.rotation.subject_key as keyof typeof sheet],
+      );
+
+    if (!sheetCoversTask) {
+      const existing = existingAssignments(dataset, task.id, date);
+      if (existing.length > 0) {
+        for (const assignment of existing) plans.push(fromExisting(dataset, task, assignment));
+        continue;
+      }
     }
 
-    const queues = matchingRotations(dataset, task);
     if (queues.length === 0) continue;
 
     for (const { rotation, queue } of queues) {
