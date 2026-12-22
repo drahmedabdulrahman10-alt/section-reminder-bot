@@ -5,7 +5,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { planRange, nextRounds } from '../src/rotation.js';
-import { buildMessage } from '../src/format.js';
+import { buildMessageV2 } from '../src/format2.js';
 import { expandTasksForDate, sortTasksForDisplay } from '../src/tasks.js';
 import { cairoToday, addDays, daysBetween, formatArabicDate } from '../src/time.js';
 
@@ -47,7 +47,7 @@ function heading(plan: any, targetDate: string): string {
 const days = plans.map((planDay: any) => {
   const date = planDay.date;
   const dayTasks = sortTasksForDisplay(expandTasksForDate(tasks, date));
-  const message = buildMessage({
+  const message = buildMessageV2({
     mode: 'evening',
     targetDate: date,
     todayDate: today,

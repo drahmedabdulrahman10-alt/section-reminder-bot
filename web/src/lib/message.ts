@@ -1,4 +1,4 @@
-import { buildMessage } from '@engine/format';
+import { buildMessageV2 } from '@engine/format2';
 import { planDate } from '@engine/rotation';
 import { expandTasksForDate } from '@engine/tasks';
 import { cairoToday } from '@engine/time';
@@ -36,7 +36,7 @@ export function buildDayMessage(
   const dataset = datasetOf(data);
   const plan = planDate(targetDate, data.tasks, dataset);
   const tasks = expandTasksForDate(data.tasks, targetDate);
-  const message = buildMessage({
+  const message = buildMessageV2({
     mode,
     targetDate,
     todayDate: cairoToday(),

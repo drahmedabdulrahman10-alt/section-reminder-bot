@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { buildMessage } from '../src/format.js';
+import { buildMessageV2 } from '../src/format2.js';
 import { commitPayload, planAlerts, planDate } from '../src/rotation.js';
 import { expandTasksForDate, sortTasksForDisplay } from '../src/tasks.js';
 
@@ -30,7 +30,7 @@ for (const date of ['2026-12-15', '2026-12-16']) {
   const plan = planDate(date, tasks, dataset);
   const alerts = planAlerts(date, tasks, dataset);
   const dayTasks = sortTasksForDisplay(expandTasksForDate(tasks, date));
-  const message = buildMessage({
+  const message = buildMessageV2({
     mode: 'evening', targetDate: date, todayDate: '2026-12-15', tasks: dayTasks,
     plans: plan.plans, exams, settings, alerts,
   });

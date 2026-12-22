@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { planDate } from '../src/rotation.js';
-import { buildMessage } from '../src/format.js';
+import { buildMessageV2 } from '../src/format2.js';
 import { expandTasksForDate, sortTasksForDisplay } from '../src/tasks.js';
 import { cairoToday } from '../src/time.js';
 
@@ -18,7 +18,7 @@ const today = cairoToday();
 const target = process.argv[2] ?? '2026-12-14';
 const plan = planDate(target, tasks, dataset);
 const dayTasks = sortTasksForDisplay(expandTasksForDate(tasks, target));
-const msg = buildMessage({ mode: 'evening', targetDate: target, todayDate: today, tasks: dayTasks, plans: plan.plans, exams, settings });
+const msg = buildMessageV2({ mode: 'evening', targetDate: target, todayDate: today, tasks: dayTasks, plans: plan.plans, exams, settings });
 console.log('TODAY', today, 'TARGET', target);
 console.log('PLANS', JSON.stringify(plan.plans.map((p: any) => ({ title: p.taskTitle, key: p.subjectKey, members: p.members.map((m: any) => [m.name, m.phone]) })), null, 1));
 console.log('MENTIONS', JSON.stringify(msg.mentions));

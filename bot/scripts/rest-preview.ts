@@ -1,14 +1,14 @@
 /** Prints the message the formatter builds for a given date, even on a rest day. Read-only. */
 import 'dotenv/config';
 import { createServiceClient, loadExams, loadSettings } from '../src/supabase.js';
-import { buildMessage } from '../src/format.js';
+import { buildMessageV2 } from '../src/format2.js';
 
 const target = process.argv[2] ?? '2026-12-10';
 const today = process.argv[3] ?? '2026-12-09';
 
 const client = createServiceClient();
 const [settings, exams] = await Promise.all([loadSettings(client), loadExams(client)]);
-const result = buildMessage({
+const result = buildMessageV2({
   mode: 'evening',
   targetDate: target,
   todayDate: today,
