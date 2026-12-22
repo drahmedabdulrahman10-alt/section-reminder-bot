@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildMessage, MEDICINE_ALERT_HEADER } from '../format.js';
+import { MEDICINE_ALERT_HEADER } from '../format.js';
+import { buildMessageV2 } from '../format2.js';
 import { commitPayload, planAlerts, planDate } from '../rotation.js';
 import type {
   MemberRow,
@@ -225,13 +226,13 @@ describe('message rendering', () => {
   it('groups the medicine prep under both group labels', () => {
     const data = dataset();
     const plan = planDate('2026-12-16', TASKS, data);
-    const message = buildMessage({
+    const message = buildMessageV2({
       ...base,
       targetDate: '2026-12-16',
       tasks: TASKS,
       plans: plan.plans,
     });
-    expect(message.text).toContain('📋 *اللي عليهم تحضير حالة الباطنة بكرة:*');
+    expect(message.text).toContain('*📋 اللي عليهم تحضير حالة الباطنة بكرة*');
     expect(message.text).toContain('*مجموعة (A) أ:*');
     expect(message.text).toContain('*مجموعة (A) ب:*');
     expect(message.mentions).toContain('20100000004@s.whatsapp.net');
@@ -239,7 +240,7 @@ describe('message rendering', () => {
 
   it('renders the alert with his exact header', () => {
     const data = dataset();
-    const message = buildMessage({
+    const message = buildMessageV2({
       ...base,
       targetDate: '2026-12-15',
       tasks: TASKS,

@@ -36,7 +36,8 @@ import {
 } from './supabase.js';
 import type { PendingMessageRow } from './approval.js';
 import { canDeliver } from './approval.js';
-import { buildCancellationMessage, buildMessage, splitMessage } from './format.js';
+import { buildCancellationMessage, splitMessage } from './format.js';
+import { buildMessageV2 } from './format2.js';
 import { commitPayload, planDate } from './rotation.js';
 import type {
   DayOverrideRow,
@@ -181,7 +182,7 @@ function buildBundle(input: {
     });
     return { ...notice, parts: splitMessage(notice.text), cancelled: true };
   }
-  const message = buildMessage({
+  const message = buildMessageV2({
     mode: input.runType,
     targetDate: input.targetDate,
     todayDate: input.todayDate,

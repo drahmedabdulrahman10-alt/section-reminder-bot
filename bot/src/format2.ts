@@ -5,14 +5,14 @@
  * by a blank line, WhatsApp bold for headings, times in backticks, a leading
  * ">" blockquote for item lines, and the week number only in the title.
  *
- * This module is not wired into the send path yet. send.ts still uses
- * buildMessage() until he approves the look.
+ * This is the live layout: send.ts composes with buildMessageV2().
  */
 
 import type { ExamRow, PlannedAssignment, SendRunType, SettingsRow, TaskRow } from './types.js';
 import { formatArabicDate, normalizeTime, timeToMinutes } from './time.js';
 import { sortTasksForDisplay } from './tasks.js';
 import { upcomingExams } from './countdown.js';
+import { MEDICINE_ALERT_HEADER } from './format.js';
 import { normalizeEgyptPhone } from './time.js';
 
 export interface FormatV2Input {
@@ -36,6 +36,11 @@ const EXTRA_CATEGORIES = ['assignment', 'bring_item', 'other', 'exam'];
 
 function pad2(value: number): string {
   return String(value).padStart(2, '0');
+}
+
+function whenWord(mode: SendRunType, targetDate: string, todayDate: string): string {
+  if (mode === 'morning') return 'النهاردة';
+  return targetDate === todayDate ? 'النهاردة' : 'بكرة';
 }
 
 /** 24h "08:00" -> "8:00 ص"; noon is م, midnight is ص. */
@@ -199,10 +204,14 @@ export function buildMessageV2(input: FormatV2Input): FormatV2Result {
   const mentions: string[] = [];
   const blocks: string[] = [];
 
-  const greeting = input.settings.header_text.trim();
+  const when = whenWord(input.mode, input.targetDate, input.todayDate);
+  const morning = input.mode === 'morning';
+  const greeting = morning ? '' : input.settings.header_text.trim();
   if (greeting) blocks.push(greeting);
 
-  const title = `*📅 جدول بكرة — ${formatArabicDate(input.targetDate)}${week ? ` (الأسبوع ${week})` : ''}*`;
+  const title = morning
+    ? `*☀️ صباح الخير — جدول النهاردة — ${formatArabicDate(input.targetDate)}${week ? ` (الأسبوع ${week})` : ''}*`
+    : `*📅 جدول بكرة — ${formatArabicDate(input.targetDate)}${week ? ` (الأسبوع ${week})` : ''}*`;
   blocks.push(title);
 
   if (clinical.length > 0) {
@@ -266,6 +275,10 @@ export function buildMessageV2(input: FormatV2Input): FormatV2Result {
     blocks.push(lines.join('\n'));
   }
 
+  if (tasks.length === 0) {
+    blocks.push(`مفيش جدول ${when} — يوم راحة 🌴`);
+  }
+
   const plans = input.plans.filter((plan) => plan.members.length > 0);
   if (plans.length > 0) {
     const byTask = new Map<string, PlannedAssignment[]>();
@@ -279,7 +292,16 @@ export function buildMessageV2(input: FormatV2Input): FormatV2Result {
       const subject = taskPlans[0].taskTitle.split('—')[0].trim();
       const total = taskPlans.reduce((count, plan) => count + plan.members.length, 0);
       const count = total === 1 ? 'اللي عليه' : total === 2 ? 'الاتنين اللي عليهم' : 'اللي عليهم';
-      lines.push(`*📋 ${count} تحضير حالة ${subject} بكرة*`);
+      // OB/GYN runs one session per day, so its heading names that session
+      // instead of the combined "نسا وتوليد — حالة/مناقشة" title.
+      const subjectKey = taskPlans[0].subjectKey;
+      const heading =
+        subjectKey === 'obgyn_case'
+          ? `${count} تحضير حالة نسا ${when}`
+          : subjectKey === 'obgyn_discussion'
+            ? `${count} مناقشة ${when === 'بكرة' ? 'بكرا' : when}`
+            : `${count} تحضير حالة ${subject} ${when}`;
+      lines.push(`*📋 ${heading}*`);
       for (const plan of taskPlans) {
         if (taskPlans.length > 1) lines.push(`*${plan.groupLabel ?? plan.rotationName}:*`);
         plan.members.forEach((member, index) => lines.push(memberLine(member, index, mentions)));
@@ -290,7 +312,7 @@ export function buildMessageV2(input: FormatV2Input): FormatV2Result {
 
   const alerts = (input.alerts ?? []).filter((alert) => alert.members.length > 0);
   if (alerts.length > 0) {
-    const lines: string[] = ['*🏥 تذكير نزول المستشفى بكرة الثلاثاء لتحضير شيت الباطنة (لمناقشة الأربعاء)*'];
+    const lines: string[] = [MEDICINE_ALERT_HEADER];
     for (const alert of alerts) {
       lines.push(`*${alert.groupLabel ?? alert.rotationName}:*`);
       alert.members.forEach((member, index) => lines.push(memberLine(member, index, mentions)));

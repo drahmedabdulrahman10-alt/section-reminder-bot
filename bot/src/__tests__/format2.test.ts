@@ -156,4 +156,46 @@ describe('v2 layout', () => {
     expect(result.text).toContain('@201000000001');
     expect(result.mentions).toEqual(['201000000001@s.whatsapp.net']);
   });
+  it('says the day is a rest day instead of printing an empty message', () => {
+    const text = buildMessageV2({ ...BASE, tasks: [], plans: [] }).text;
+    expect(text).toContain('مفيش جدول بكرة — يوم راحة 🌴');
+  });
+
+  it('names the OB/GYN session in the prep heading, not the combined title', () => {
+    const discussion = buildMessageV2({
+      ...BASE,
+      tasks: [task()],
+      plans: [
+        plan({
+          subjectKey: 'obgyn_discussion',
+          taskTitle: 'نسا وتوليد — حالة/مناقشة',
+          rotationName: 'مناقشة نسا',
+          groupLabel: null,
+        }),
+      ],
+    }).text;
+    expect(discussion).toContain('مناقشة بكرا');
+
+    const obgynCase = buildMessageV2({
+      ...BASE,
+      tasks: [task()],
+      plans: [
+        plan({ subjectKey: 'obgyn_case', taskTitle: 'نسا وتوليد — حالة/مناقشة', groupLabel: null }),
+      ],
+    }).text;
+    expect(obgynCase).toContain('تحضير حالة نسا بكرة');
+  });
+
+  it('uses the morning wording when the run is the morning run', () => {
+    const text = buildMessageV2({
+      ...BASE,
+      mode: 'morning',
+      targetDate: '2026-12-23',
+      tasks: [task()],
+      plans: [],
+    }).text;
+    expect(text).toContain('صباح الخير');
+    expect(text).toContain('جدول النهاردة');
+    expect(text).not.toContain('جدول بكرة');
+  });
 });
