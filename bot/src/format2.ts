@@ -299,7 +299,7 @@ export function buildMessageV2(input: FormatV2Input): FormatV2Result {
         subjectKey === 'obgyn_case'
           ? `${count} تحضير حالة نسا ${when}`
           : subjectKey === 'obgyn_discussion'
-            ? `${count} مناقشة ${when === 'بكرة' ? 'بكرا' : when}`
+            ? `${count} مناقشة ${when}`
             : `${count} تحضير حالة ${subject} ${when}`;
       lines.push(`*📋 ${heading}*`);
       for (const plan of taskPlans) {

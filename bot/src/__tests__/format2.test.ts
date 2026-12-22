@@ -174,7 +174,7 @@ describe('v2 layout', () => {
         }),
       ],
     }).text;
-    expect(discussion).toContain('مناقشة بكرا');
+    expect(discussion).toContain('مناقشة بكرة');
 
     const obgynCase = buildMessageV2({
       ...BASE,
