@@ -282,6 +282,10 @@ function planWithCursor(
       const picked = pickMembers(queue, startIndex, rotation.students_per_slot);
       if (picked.length === 0) continue;
       cursor.set(rotation.id, startIndex + picked.length);
+      // The pointer is written explicitly after the commit, not left to the
+      // RPC: two queues can share one task and date, and the RPC stores only
+      // the first of them, so its own advance would miss the second queue.
+      const nextIndex = queue.length > 0 ? (startIndex + picked.length) % queue.length : null;
       plans.push({
         taskId: task.id,
         taskTitle: task.title,
@@ -295,7 +299,7 @@ function planWithCursor(
         startIndex,
         groupLabel: rotationGroupLabel(dataset, rotation),
         previewOnly: false,
-        explicitIndex: null,
+        explicitIndex: nextIndex,
       });
     }
   }

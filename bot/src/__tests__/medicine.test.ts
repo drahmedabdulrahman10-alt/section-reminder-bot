@@ -252,3 +252,17 @@ describe('message rendering', () => {
     expect(message.mentions.length).toBeGreaterThan(0);
   });
 });
+
+describe('a second parallel queue on the same task', () => {
+  it('carries its own next_index so the pointer moves even when the row collides', () => {
+    const data = dataset();
+    const plan = planDate('2026-12-16', TASKS, data);
+    const payload = commitPayload(plan.plans);
+    expect(payload.length).toBe(2);
+    const rotations = new Set(payload.map((item) => item.rotation_id));
+    expect(rotations.size).toBe(2);
+    for (const item of payload) {
+      expect(typeof item.next_index).toBe('number');
+    }
+  });
+});
