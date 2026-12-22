@@ -151,6 +151,28 @@ function groupPlaceLines(meta: PeriodMeta): string[] {
     });
 }
 
+/** Words that mark a period as roaming: it has no fixed room by design. */
+const ROAMING_HINTS = /مرور|عيادات|جولات|جولة|بالقسم|rounds/i;
+
+const PLACE_PENDING = 'المكان لسه مش محدد';
+
+/**
+ * Whether a session needs a fixed room at all. A roaming period (مرور / عيادات /
+ * rounds) or a clinical round never gets a place line, not even the placeholder:
+ * saying "location not set" about rounds across the department is misleading.
+ */
+function needsFixedRoom(task: TaskRow): boolean {
+  if (ROAMING_HINTS.test(`${task.title} ${task.details ?? ''}`)) return false;
+  if (task.category === 'clinical_round') return false;
+  return true;
+}
+
+/** The place line for a period, or null when no line should be printed. */
+function placeLine(task: TaskRow, place: string | null): string | null {
+  if (place) return `📍 ${place}`;
+  return needsFixedRoom(task) ? `📍 ${PLACE_PENDING}` : null;
+}
+
 /** Two periods share a distribution when every group matches on room and tutor. */
 function sameDistribution(a: PeriodMeta, b: PeriodMeta): boolean {
   if (a.groups.length === 0 || b.groups.length === 0) return false;
@@ -215,7 +237,8 @@ export function buildMessageV2(input: FormatV2Input): FormatV2Result {
         lines.push(...groupLines);
       } else if (!(nextMeta && nextMeta.place === meta.place && meta.place)) {
         // A place shared by consecutive periods is printed once, under the last.
-        lines.push(`📍 ${meta.place ?? 'المكان لسه مش محدد'}`);
+        const line = placeLine(task, meta.place);
+        if (line) lines.push(line);
       }
       if (meta.tutor && groupLines.length === 0) lines.push(meta.tutor);
     }
@@ -228,7 +251,8 @@ export function buildMessageV2(input: FormatV2Input): FormatV2Result {
       const meta = metas.get(task.id)!;
       const time = clockRange(task.start_time, task.end_time);
       lines.push(`> ${time ? `\`${time}\` | ` : ''}${taskLabel(task)}`);
-      if (meta.place) lines.push(`> 📍 ${meta.place}`);
+      const lecturePlace = placeLine(task, meta.place);
+      if (lecturePlace) lines.push(`> ${lecturePlace}`);
     }
     blocks.push(lines.join('\n'));
   }

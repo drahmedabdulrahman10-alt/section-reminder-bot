@@ -126,10 +126,26 @@ describe('v2 layout', () => {
     expect(differ.match(/مجموعة \(أ\)/g)?.length).toBe(2);
   });
 
-  it('says the place is not set instead of dropping the line', () => {
+  it('prints no place line at all for a roaming period', () => {
     const text = buildMessageV2({
       ...BASE,
-      tasks: [task({ title: 'الباطنة — الفترة الأولى: مرور', location: null })],
+      tasks: [task({ title: 'الباطنة — الفترة الأولى: مرور بالقسم والعيادات ووحدة السكر', location: null })],
+      plans: [],
+    }).text;
+    expect(text).not.toContain('📍');
+    expect(text).not.toContain('المكان لسه مش محدد');
+  });
+
+  it('says the place is not set only for a session that needs a room', () => {
+    const text = buildMessageV2({
+      ...BASE,
+      tasks: [
+        task({
+          title: 'الباطنة — الفترة الثالثة: السكنى العملي',
+          category: 'practical',
+          location: null,
+        }),
+      ],
       plans: [],
     }).text;
     expect(text).toContain('📍 المكان لسه مش محدد');
