@@ -266,3 +266,17 @@ describe('a second parallel queue on the same task', () => {
     }
   });
 });
+
+describe('the Tuesday alert needs two days of tasks', () => {
+  it('finds the Wednesday round only when that day is in the task list', () => {
+    const data = dataset();
+    const messageDay = TASKS.filter((task) => task.task_date === '2026-12-15');
+    // The message day alone cannot produce the alert: the round it previews is
+    // the next day's, so the caller has to load both days.
+    expect(planAlerts('2026-12-15', messageDay, data)).toEqual([]);
+    const withNextDay = TASKS.filter((task) => task.task_date === '2026-12-15' || task.task_date === '2026-12-16');
+    const alerts = planAlerts('2026-12-15', withNextDay, data);
+    expect(alerts.length).toBeGreaterThan(0);
+    expect(alerts.every((alert) => alert.previewOnly)).toBe(true);
+  });
+});

@@ -342,8 +342,12 @@ async function runWithSupabase(options: Options): Promise<number> {
   }
 
   // The evening message also carries tomorrow's medicine round as an alert:
-  // names only, never committed here.
-  const alerts = runType === 'evening' ? planAlerts(targetDate, tasks, dataset) : [];
+  // names only, never committed here. The alert looks one day further than the
+  // message does, so it needs that day's tasks loaded too — passing only the
+  // message's own day silently produced no alert at all.
+  const alertTasks =
+    runType === 'evening' ? [...tasks, ...(await loadTasksForDate(client, addDays(targetDate, 1)))] : tasks;
+  const alerts = runType === 'evening' ? planAlerts(targetDate, alertTasks, dataset) : [];
 
   const bundle = buildBundle({
     runType,
