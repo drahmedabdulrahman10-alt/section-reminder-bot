@@ -97,6 +97,17 @@ export async function loadExams(client: SupabaseClient): Promise<ExamRow[]> {
   return (data ?? []) as ExamRow[];
 }
 
+/** The psychiatry sheet: the eight fixed Tuesday sessions shipped with the code. */
+export function loadPsychiatryRotation(): MedicineRotationTable | undefined {
+  try {
+    const file = new URL('../data/psychiatry_rotation.json', import.meta.url);
+    const raw = readFileSync(file, 'utf8');
+    return JSON.parse(raw) as MedicineRotationTable;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The week-by-week medicine sheet shipped with the code. */
 export function loadMedicineRotation(): MedicineRotationTable | undefined {
   try {
@@ -145,6 +156,7 @@ export async function loadDataset(
     assignments: (assignments.data ?? []) as RotationAssignmentRow[],
     dayOverrides: (dayOverrides.data ?? []) as DayOverrideRow[],
     medicineRotation: loadMedicineRotation(),
+    psychiatryRotation: loadPsychiatryRotation(),
   };
 }
 

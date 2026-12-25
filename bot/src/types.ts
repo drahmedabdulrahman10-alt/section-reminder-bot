@@ -124,8 +124,10 @@ export interface MedicineWeek {
   week: number;
   prep_date: string;
   discussion_date: string;
-  medicine_a_alef: MedicineWeekGroup;
-  medicine_a_baa: MedicineWeekGroup;
+  medicine_a_alef?: MedicineWeekGroup;
+  medicine_a_baa?: MedicineWeekGroup;
+  /** Any other subject that ships its own week list, e.g. psychiatry. */
+  [groupKey: string]: number | string | MedicineWeekGroup | undefined;
 }
 
 /**
@@ -133,9 +135,12 @@ export interface MedicineWeek {
  * date, the sheet wins over the rotating pointer for that week.
  */
 export interface MedicineRotationTable {
-  groups: Record<string, { label: string; queue: string[] }>;
+  groups: Record<string, { label: string; queue?: string[] }>;
   weeks: MedicineWeek[];
 }
+
+/** A sheet week for any subject: the groups are keyed by subject_key. */
+export type RotationSheetWeek = MedicineWeek;
 
 /** Everything the pure rotation engine needs, loaded once per run. */
 export interface RotationDataset {
@@ -145,6 +150,8 @@ export interface RotationDataset {
   assignments: RotationAssignmentRow[];
   dayOverrides: DayOverrideRow[];
   medicineRotation?: MedicineRotationTable;
+  /** The psychiatry sheet: eight fixed Tuesdays, single pass, no wrap. */
+  psychiatryRotation?: MedicineRotationTable;
 }
 
 export interface PlannedMember {

@@ -141,7 +141,8 @@ export function rotationGroupLabel(
 ): string | null {
   if (!rotation) return null;
   const fromSheet = rotation.subject_key
-    ? dataset.medicineRotation?.groups[rotation.subject_key]?.label
+    ? (dataset.medicineRotation?.groups[rotation.subject_key]?.label ??
+      dataset.psychiatryRotation?.groups[rotation.subject_key]?.label)
     : undefined;
   if (fromSheet) return fromSheet;
   // Fallback: the part of the queue name after its dash, e.g. "مجموعة (A) أ".
@@ -185,9 +186,17 @@ export function matchingRotations(dataset: RotationDataset, task: TaskRow): Reso
   return fallback && queue.length > 0 ? [{ rotation: fallback, queue }] : [];
 }
 
-/** The sheet row that governs a discussion date, when the sheet covers it. */
+/**
+ * The sheet row that governs a discussion date, when a sheet covers it. The
+ * medicine sheet and the psychiatry sheet are both looked up; a date belongs to
+ * at most one of them.
+ */
 export function sheetWeekFor(dataset: RotationDataset, date: string) {
-  return dataset.medicineRotation?.weeks.find((week) => week.discussion_date === date) ?? null;
+  return (
+    dataset.medicineRotation?.weeks.find((week) => week.discussion_date === date) ??
+    dataset.psychiatryRotation?.weeks.find((week) => week.discussion_date === date) ??
+    null
+  );
 }
 
 /** Members whose name matches, tolerating a trailing or missing name token. */
