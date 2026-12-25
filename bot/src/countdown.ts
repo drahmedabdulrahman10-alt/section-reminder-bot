@@ -29,20 +29,35 @@ export function countdownLabel(examDate: string, referenceDate: string): string 
 }
 
 /**
- * The block stays out of the message until the nearest exam is this close, so a
- * long runway is not repeated every day. The user asked for the countdown to
- * return 50 days before the midterm; after the midterm the same rule applies to
- * the next exam. Nothing has to be switched back on by hand.
+ * The countdown is a milestone notice, not a running clock. The midterm appears
+ * on the three days it is 50, 30 and 20 days away and nowhere else: nothing in
+ * between, nothing after 20, nothing daily as the date gets close.
  */
-export const COUNTDOWN_VISIBLE_FROM_DAYS = 50;
+export const MIDTERM_MILESTONE_DAYS = [50, 30, 20] as const;
 
-/** Reminder-visible exams with their countdown, soonest first. */
-export function upcomingExams(
-  exams: ExamRow[],
-  referenceDate: string,
-  visibleFromDays: number = COUNTDOWN_VISIBLE_FROM_DAYS,
-): ExamCountdown[] {
-  const items = exams
+/**
+ * Milestones per exam, keyed by `exams.id`.
+ *
+ * The final is deliberately absent: its shape is not decided yet, so it prints
+ * nothing until its numbers are added here — a clean hook, not a guess. A
+ * re-created midterm row is still recognised by its title.
+ */
+export const COUNTDOWN_MILESTONES_BY_EXAM: Record<string, readonly number[]> = {
+  '58689fc9-8265-4c8e-bf29-6a8c3c1d9492': MIDTERM_MILESTONE_DAYS,
+};
+
+const MIDTERM_TITLE = /ميد\s*تيرم|الميد/;
+
+/** The milestone days that apply to this exam; empty means it stays silent. */
+export function milestonesForExam(exam: ExamRow): readonly number[] {
+  const byId = COUNTDOWN_MILESTONES_BY_EXAM[exam.id];
+  if (byId) return byId;
+  return MIDTERM_TITLE.test(exam.title) ? MIDTERM_MILESTONE_DAYS : [];
+}
+
+/** Reminder-visible exams that hit one of their milestones today, soonest first. */
+export function upcomingExams(exams: ExamRow[], referenceDate: string): ExamCountdown[] {
+  return exams
     .filter((exam) => exam.show_in_reminder)
     .map((exam) => {
       const daysLeft = daysBetween(referenceDate, exam.exam_date);
@@ -50,8 +65,6 @@ export function upcomingExams(
       return label === null ? null : { exam, daysLeft, label };
     })
     .filter((item): item is ExamCountdown => item !== null)
+    .filter((item) => milestonesForExam(item.exam).includes(item.daysLeft))
     .sort((a, b) => a.daysLeft - b.daysLeft || a.exam.sort_order - b.exam.sort_order);
-  const nearest = items[0];
-  if (!nearest) return items;
-  return nearest.daysLeft > visibleFromDays ? [] : items;
 }

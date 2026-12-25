@@ -29,23 +29,40 @@ describe('exam countdown', () => {
     expect(countdownLabel('2026-12-09', '2026-12-10')).toBeNull();
   });
 
-  it('stays quiet until the nearest exam is 50 days away', () => {
-    const far = [exam({ exam_date: '2027-03-14' })];
-    expect(upcomingExams(far, '2026-12-20')).toEqual([]);
-    expect(upcomingExams(far, '2027-01-22')).toEqual([]);
-    const atThreshold = upcomingExams(far, '2027-01-23');
-    expect(atThreshold.map((item) => item.daysLeft)).toEqual([50]);
+  it('appears only on the 50, 30 and 20 day milestones', () => {
+    const midterm = [exam({ exam_date: '2027-03-14' })];
+    expect(upcomingExams(midterm, '2027-01-21')).toEqual([]);
+    expect(upcomingExams(midterm, '2027-01-22')).toEqual([]);
+    expect(upcomingExams(midterm, '2027-01-23').map((item) => item.daysLeft)).toEqual([50]);
+    expect(upcomingExams(midterm, '2027-01-24')).toEqual([]);
+    expect(upcomingExams(midterm, '2027-02-11')).toEqual([]);
+    expect(upcomingExams(midterm, '2027-02-12').map((item) => item.daysLeft)).toEqual([30]);
+    expect(upcomingExams(midterm, '2027-02-21')).toEqual([]);
+    expect(upcomingExams(midterm, '2027-02-22').map((item) => item.daysLeft)).toEqual([20]);
+    expect(upcomingExams(midterm, '2027-02-23')).toEqual([]);
+    expect(upcomingExams(midterm, '2027-03-10')).toEqual([]);
   });
 
-  it('sorts upcoming exams soonest first and skips hidden ones', () => {
+  it('keeps the final silent until its own shape is decided', () => {
+    const final = [exam({ id: 'final', title: 'امتحانات الفاينال', exam_date: '2027-08-15' })];
+    expect(upcomingExams(final, '2027-06-26')).toEqual([]);
+    expect(upcomingExams(final, '2027-07-26')).toEqual([]);
+  });
+
+  it('recognises a re-created midterm row by its title', () => {
+    const rebuilt = [exam({ id: 'a-brand-new-uuid', title: 'امتحانات الميد تيرم', exam_date: '2027-03-14' })];
+    expect(upcomingExams(rebuilt, '2027-02-22').map((item) => item.daysLeft)).toEqual([20]);
+  });
+
+  it('sorts two milestones on the same day soonest first and skips hidden exams', () => {
     const rows = [
-      exam({ id: 'final', title: 'امتحان الفاينل', exam_date: '2027-01-15', sort_order: 1 }),
-      exam({ id: 'midterm', exam_date: '2026-12-24' }),
-      exam({ id: 'hidden', title: 'امتحان قديم', exam_date: '2026-12-20', show_in_reminder: false }),
+      exam({ id: 'final', title: 'امتحانات الميد تيرم', exam_date: '2027-01-09', sort_order: 1 }),
+      exam({ id: 'midterm', exam_date: '2026-12-30' }),
+      exam({ id: 'hidden', title: 'امتحانات الميد تيرم', exam_date: '2027-01-19', show_in_reminder: false }),
       exam({ id: 'past', title: 'امتحان فات', exam_date: '2026-11-01' }),
     ];
     const result = upcomingExams(rows, '2026-12-10');
     expect(result.map((item) => item.exam.id)).toEqual(['midterm', 'final']);
-    expect(result[0]?.label).toBe('14 يوم');
+    expect(result.map((item) => item.daysLeft)).toEqual([20, 30]);
   });
 });
