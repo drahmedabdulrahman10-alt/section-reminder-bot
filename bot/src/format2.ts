@@ -12,7 +12,6 @@ import type { ExamRow, PlannedAssignment, SendRunType, SettingsRow, TaskRow } fr
 import { formatArabicDate, normalizeTime, timeToMinutes } from './time.js';
 import { sortTasksForDisplay } from './tasks.js';
 import { upcomingExams, type ExamCountdown } from './countdown.js';
-import { MEDICINE_ALERT_HEADER } from './format.js';
 import { normalizeEgyptPhone } from './time.js';
 
 export interface FormatV2Input {
@@ -23,7 +22,6 @@ export interface FormatV2Input {
   plans: PlannedAssignment[];
   exams: ExamRow[];
   settings: SettingsRow;
-  alerts?: PlannedAssignment[];
   /** Rows to print today, already snapped to this message's day by the planner. */
   countdowns?: ExamCountdown[];
 }
@@ -308,16 +306,6 @@ export function buildMessageV2(input: FormatV2Input): FormatV2Result {
         if (taskPlans.length > 1) lines.push(`*${plan.groupLabel ?? plan.rotationName}:*`);
         plan.members.forEach((member, index) => lines.push(memberLine(member, index, mentions)));
       }
-    }
-    blocks.push(lines.join('\n'));
-  }
-
-  const alerts = (input.alerts ?? []).filter((alert) => alert.members.length > 0);
-  if (alerts.length > 0) {
-    const lines: string[] = [MEDICINE_ALERT_HEADER];
-    for (const alert of alerts) {
-      lines.push(`*${alert.groupLabel ?? alert.rotationName}:*`);
-      alert.members.forEach((member, index) => lines.push(memberLine(member, index, mentions)));
     }
     blocks.push(lines.join('\n'));
   }

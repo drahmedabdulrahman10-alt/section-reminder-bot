@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { MEDICINE_ALERT_HEADER } from '../format.js';
 import { buildMessageV2 } from '../format2.js';
 import { commitPayload, planAlerts, planDate } from '../rotation.js';
 import type {
@@ -238,19 +237,6 @@ describe('message rendering', () => {
     expect(message.mentions).toContain('20100000004@s.whatsapp.net');
   });
 
-  it('renders the alert with his exact header', () => {
-    const data = dataset();
-    const message = buildMessageV2({
-      ...base,
-      targetDate: '2026-12-15',
-      tasks: TASKS,
-      plans: [],
-      alerts: planAlerts('2026-12-15', TASKS, data),
-    });
-    expect(message.text).toContain(MEDICINE_ALERT_HEADER);
-    expect(message.text).toContain('*مجموعة (A) أ:*');
-    expect(message.mentions.length).toBeGreaterThan(0);
-  });
 });
 
 describe('a second parallel queue on the same task', () => {

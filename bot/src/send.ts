@@ -13,7 +13,6 @@
  */
 
 import 'dotenv/config';
-import { planAlerts } from './rotation.js';
 import { readFile } from 'node:fs/promises';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { commitRotations, createServiceClient, datasetWindow, decidePending, findPendingForDay, getPendingMessage, hasSent, listApproved, loadDataset, loadExams, loadSettings, loadTasksForDate, logSend, markPendingFailed, markPendingSent, savePendingMessage, loadAllTasks, loadAllDayOverrides } from './supabase.js';
@@ -153,7 +152,6 @@ function buildBundle(input: {
   todayDate: string;
   tasks: TaskRow[];
   plans: ReturnType<typeof planDate>;
-  alerts: PlannedAssignment[];
   exams: ExamRow[];
   settings: SettingsRow;
   override: DayOverrideRow | undefined;
@@ -175,7 +173,6 @@ function buildBundle(input: {
     plans: input.plans.plans,
     exams: input.exams,
     settings: input.settings,
-    alerts: input.alerts,
     countdowns: input.countdowns,
   });
   return { ...message, parts: splitMessage(message.text), cancelled: false };
@@ -341,13 +338,6 @@ async function runWithSupabase(options: Options): Promise<number> {
     return 0;
   }
 
-  // The evening message also carries tomorrow's medicine round as an alert:
-  // names only, never committed here. The alert looks one day further than the
-  // message does, so it needs that day's tasks loaded too — passing only the
-  // message's own day silently produced no alert at all.
-  const alertTasks =
-    runType === 'evening' ? [...tasks, ...(await loadTasksForDate(client, addDays(targetDate, 1)))] : tasks;
-  const alerts = runType === 'evening' ? planAlerts(targetDate, alertTasks, dataset) : [];
 
   const bundle = buildBundle({
     runType,
@@ -355,7 +345,6 @@ async function runWithSupabase(options: Options): Promise<number> {
     todayDate,
     tasks,
     plans,
-    alerts,
     exams,
     settings,
     override,
@@ -507,7 +496,6 @@ async function runWithFixture(options: Options): Promise<number> {
     .map((task) => ({ ...task, start_time: normalizeTime(task.start_time), end_time: normalizeTime(task.end_time) }));
   const override = dataset.dayOverrides.find((row) => row.override_date === targetDate);
   const plans = planDate(targetDate, fixture.tasks, dataset);
-  const alerts = runType === 'evening' ? planAlerts(targetDate, fixture.tasks, dataset) : [];
   const fixtureDates: string[] = [];
   const lastFixtureExam = fixture.exams.map((exam) => exam.exam_date).sort().pop() ?? addDays(referenceDate, 120);
   for (let date = referenceDate; date <= lastFixtureExam; date = addDays(date, 1)) fixtureDates.push(date);
@@ -521,7 +509,6 @@ async function runWithFixture(options: Options): Promise<number> {
     targetDate,
     todayDate: referenceDate,
     tasks,
-    alerts,
     plans,
     exams: fixture.exams,
     settings,

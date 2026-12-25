@@ -309,8 +309,12 @@ function planWithCursor(
 
 /**
  * The evening-before alert: the students who will present tomorrow's medicine
- * round, repeated so they can go to the hospital prepared. Preview only: this
- * must never move a pointer, because the next evening's message owns the week.
+ * round.
+ *
+ * NOT used by the live message since 25 Dec 2026: he asked for the medicine
+ * names to appear only in the message that describes the round itself (the
+ * Tuesday message for Wednesday), where the case-prep block already names them.
+ * Kept because it is the same planner call, so re-enabling it is two lines.
  */
 export function planAlerts(
   date: string,
