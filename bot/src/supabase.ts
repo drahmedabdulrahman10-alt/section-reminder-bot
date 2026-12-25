@@ -76,6 +76,18 @@ export async function loadTasksForDate(client: SupabaseClient, date: string): Pr
   return ((data ?? []) as TaskRow[]).map(normalizeTaskRow);
 }
 
+export async function loadAllTasks(client: SupabaseClient): Promise<TaskRow[]> {
+  const { data, error } = await client.from('tasks').select('*');
+  if (error) throw new Error(`فشل تحميل الجدول: ${error.message}`);
+  return ((data ?? []) as TaskRow[]).map(normalizeTaskRow);
+}
+
+export async function loadAllDayOverrides(client: SupabaseClient): Promise<DayOverrideRow[]> {
+  const { data, error } = await client.from('day_overrides').select('*');
+  if (error) throw new Error(`فشل تحميل أيام الإجازة: ${error.message}`);
+  return (data ?? []) as DayOverrideRow[];
+}
+
 export async function loadExams(client: SupabaseClient): Promise<ExamRow[]> {
   const { data, error } = await client
     .from('exams')

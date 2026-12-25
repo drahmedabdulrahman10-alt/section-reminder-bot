@@ -16,29 +16,13 @@ import 'dotenv/config';
 import { planAlerts } from './rotation.js';
 import { readFile } from 'node:fs/promises';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import {
-  commitRotations,
-  createServiceClient,
-  datasetWindow,
-  decidePending,
-  findPendingForDay,
-  getPendingMessage,
-  hasSent,
-  listApproved,
-  loadDataset,
-  loadExams,
-  loadSettings,
-  loadTasksForDate,
-  logSend,
-  markPendingFailed,
-  markPendingSent,
-  savePendingMessage,
-} from './supabase.js';
+import { commitRotations, createServiceClient, datasetWindow, decidePending, findPendingForDay, getPendingMessage, hasSent, listApproved, loadDataset, loadExams, loadSettings, loadTasksForDate, logSend, markPendingFailed, markPendingSent, savePendingMessage, loadAllTasks, loadAllDayOverrides } from './supabase.js';
 import type { PendingMessageRow } from './approval.js';
 import { canDeliver } from './approval.js';
 import { buildCancellationMessage, splitMessage } from './format.js';
 import { buildMessageV2 } from './format2.js';
 import { commitPayload, planDate } from './rotation.js';
+import { countdownsForDate, planCountdowns, sendingDates, type ExamCountdown } from './countdown.js';
 import type {
   DayOverrideRow,
   ExamRow,
@@ -173,6 +157,7 @@ function buildBundle(input: {
   exams: ExamRow[];
   settings: SettingsRow;
   override: DayOverrideRow | undefined;
+  countdowns: ExamCountdown[];
 }): MessageBundle {
   if (input.override?.is_cancelled) {
     const notice = buildCancellationMessage({
@@ -191,6 +176,7 @@ function buildBundle(input: {
     exams: input.exams,
     settings: input.settings,
     alerts: input.alerts,
+    countdowns: input.countdowns,
   });
   return { ...message, parts: splitMessage(message.text), cancelled: false };
 }
@@ -268,6 +254,25 @@ async function sendToGroup(
   }
 }
 
+/**
+ * Countdown rows for the message composed today. Each milestone slides to the
+ * nearest day that carries a message, and the block prints the true remaining
+ * days on that day.
+ */
+async function countdownsForToday(
+  client: SupabaseClient,
+  exams: ExamRow[],
+  todayDate: string,
+): Promise<ExamCountdown[]> {
+  if (exams.length === 0) return [];
+  const [allTasks, overrides] = await Promise.all([loadAllTasks(client), loadAllDayOverrides(client)]);
+  const lastExam = exams.map((exam) => exam.exam_date).sort().pop() ?? addDays(todayDate, 120);
+  const dates: string[] = [];
+  for (let date = todayDate; date <= lastExam; date = addDays(date, 1)) dates.push(date);
+  const plan = planCountdowns(exams, sendingDates(allTasks, overrides, dates));
+  return countdownsForDate(plan, todayDate);
+}
+
 async function runWithSupabase(options: Options): Promise<number> {
   const client = createServiceClient();
   const settings = await loadSettings(client);
@@ -321,6 +326,9 @@ async function runWithSupabase(options: Options): Promise<number> {
   const tasks = await loadTasksForDate(client, targetDate);
   const exams = await loadExams(client);
   const plans = planDate(targetDate, tasks, dataset);
+  // The countdown is a milestone notice that snaps to the nearest day that
+  // actually sends a message, so it needs the whole schedule, not one day.
+  const countdowns = await countdownsForToday(client, exams, todayDate);
 
   if (!override?.is_cancelled && tasks.length === 0 && !settings.send_empty_day) {
     console.log(`⏭️ مفيش مهام على ${targetDate} و send_empty_day مقفول — مش هيتبعت حاجة.`);
@@ -347,6 +355,7 @@ async function runWithSupabase(options: Options): Promise<number> {
     exams,
     settings,
     override,
+    countdowns,
   });
 
   if (options.dryRun) {
@@ -495,6 +504,13 @@ async function runWithFixture(options: Options): Promise<number> {
   const override = dataset.dayOverrides.find((row) => row.override_date === targetDate);
   const plans = planDate(targetDate, fixture.tasks, dataset);
   const alerts = runType === 'evening' ? planAlerts(targetDate, fixture.tasks, dataset) : [];
+  const fixtureDates: string[] = [];
+  const lastFixtureExam = fixture.exams.map((exam) => exam.exam_date).sort().pop() ?? addDays(referenceDate, 120);
+  for (let date = referenceDate; date <= lastFixtureExam; date = addDays(date, 1)) fixtureDates.push(date);
+  const countdowns = countdownsForDate(
+    planCountdowns(fixture.exams, sendingDates(fixture.tasks, dataset.dayOverrides, fixtureDates)),
+    referenceDate,
+  );
 
   const bundle = buildBundle({
     runType,
@@ -506,6 +522,7 @@ async function runWithFixture(options: Options): Promise<number> {
     exams: fixture.exams,
     settings,
     override,
+    countdowns,
   });
 
   console.log(`📄 fixture: ${path}`);

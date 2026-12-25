@@ -11,7 +11,7 @@
 import type { ExamRow, PlannedAssignment, SendRunType, SettingsRow, TaskRow } from './types.js';
 import { formatArabicDate, normalizeTime, timeToMinutes } from './time.js';
 import { sortTasksForDisplay } from './tasks.js';
-import { upcomingExams } from './countdown.js';
+import { upcomingExams, type ExamCountdown } from './countdown.js';
 import { MEDICINE_ALERT_HEADER } from './format.js';
 import { normalizeEgyptPhone } from './time.js';
 
@@ -24,6 +24,8 @@ export interface FormatV2Input {
   exams: ExamRow[];
   settings: SettingsRow;
   alerts?: PlannedAssignment[];
+  /** Rows to print today, already snapped to this message's day by the planner. */
+  countdowns?: ExamCountdown[];
 }
 
 export interface FormatV2Result {
@@ -321,7 +323,7 @@ export function buildMessageV2(input: FormatV2Input): FormatV2Result {
   }
 
   const countdowns = input.settings.show_exam_countdowns
-    ? upcomingExams(input.exams, input.todayDate)
+    ? (input.countdowns ?? upcomingExams(input.exams, input.todayDate))
     : [];
   if (countdowns.length > 0) {
     const lines = ['*⏳ العد التنازلي للامتحانات*'];

@@ -1,7 +1,8 @@
 import { buildMessageV2 } from '@engine/format2';
 import { planDate } from '@engine/rotation';
 import { expandTasksForDate } from '@engine/tasks';
-import { cairoToday } from '@engine/time';
+import { addDays, cairoToday } from '@engine/time';
+import { countdownsForDate, planCountdowns, sendingDates } from '@engine/countdown';
 import type { PlanDay, RotationDataset, SendRunType, TaskRow } from '@engine/types';
 import type { AppData } from './data';
 import { publicSiteUrl } from './supabase';
@@ -36,14 +37,23 @@ export function buildDayMessage(
   const dataset = datasetOf(data);
   const plan = planDate(targetDate, data.tasks, dataset);
   const tasks = expandTasksForDate(data.tasks, targetDate);
+  const today = cairoToday();
+  const dates: string[] = [];
+  const lastExam = data.exams.map((exam) => exam.exam_date).sort().pop() ?? addDays(today, 120);
+  for (let date = today; date <= lastExam; date = addDays(date, 1)) dates.push(date);
+  const countdowns = countdownsForDate(
+    planCountdowns(data.exams, sendingDates(data.tasks, data.dayOverrides, dates)),
+    today,
+  );
   const message = buildMessageV2({
     mode,
     targetDate,
-    todayDate: cairoToday(),
+    todayDate: today,
     tasks,
     plans: plan.plans,
     exams: data.exams,
     settings: data.settings,
+    countdowns,
   });
   return { ...message, plan, tasks };
 }
